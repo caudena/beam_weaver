@@ -1,12 +1,18 @@
 # Changelog
 
+## 1.0.4 - 2026-12-04
+
+- All Claude models use the configured Anthropic API key, including Cyber
+  Verification Program models available to that workspace.
+- Model traces retain delivered speed alongside service tier. GPT-5.6 Cyber
+  estimates apply the published long-context rates above 272,000 input tokens.
+
 ## 1.0.3 - 2026-12-04
 
 - Added SubQ Savant 1.4 for streaming chat, function calls and JSON Schema
   output, and SubQ Snap for typed yes/no, choice and score decisions.
   [SubQ provider guide](docs/providers/subq.md)
-- Added explicit Anthropic Cyber workspace credential selection for Messages
-  and token counting. The registry identifies Mythos 5.2, Mythos 5.1, Opus
+- The Anthropic registry identifies Mythos 5.2, Mythos 5.1, Opus
   5.5 and Sonnet 5.5 as current Cyber Verification Program models.
   [Anthropic provider guide](docs/providers/anthropic.md#cyber-verification-program)
 - Verified direct Anthropic API pricing for all eight current and earlier

@@ -171,6 +171,9 @@ program value. For a pre-call estimate, pass the selected named profile to
 `reply.response_metadata.model.model` (the served model), then pass its
 profile and `reply.usage_metadata` to the calculator. Service tier, prompt
 length, hosted tools and contract terms can affect the invoice.
+GPT-5.6 Cyber and GPT-6 Cyber charge 2× the input rates and 1.5× the output
+rate on the entire request above 272,000 input tokens, including cache writes
+at the applicable input rate. [GPT-5.6 Cyber model details](https://developers.openai.com/api/docs/models/gpt-5.6-cyber)
 [OpenAI API pricing](https://developers.openai.com/api/docs/pricing)
 
 ## Options

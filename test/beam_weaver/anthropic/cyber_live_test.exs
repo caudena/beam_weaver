@@ -7,13 +7,13 @@ defmodule BeamWeaver.Anthropic.CyberLiveTest do
   alias BeamWeaver.TestSupport.ConfigHelper
 
   setup_all do
-    ConfigHelper.put_config(:anthropic, cyber_api_key: System.fetch_env!("ANTHROPIC_CYBER_API_KEY"))
+    ConfigHelper.put_config(:anthropic, api_key: System.fetch_env!("ANTHROPIC_API_KEY"))
   end
 
   for id <- ~w(claude-mythos-5-2 claude-mythos-5-1 claude-opus-5-5 claude-sonnet-5-5) do
-    test "#{id} returns a text response using the Cyber credential" do
+    test "#{id} returns a text response using the configured Anthropic key" do
       id = unquote(id)
-      model = Models.init_chat_model!("anthropic:" <> id, api_key: :cyber, max_tokens: 256, timeout: 45_000)
+      model = Models.init_chat_model!("anthropic:" <> id, max_tokens: 256, timeout: 45_000)
       assert model.profile.extra.access_program == :cyber_verification
       assert {:ok, reply} = ChatModel.invoke(model, "Reply with just the word OK.")
       assert String.trim(Message.text(reply)) == "OK"

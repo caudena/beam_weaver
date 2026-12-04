@@ -3,7 +3,7 @@ defmodule BeamWeaver.Models.UsageCostTest do
 
   alias BeamWeaver.Models.{Profile, ProfileRegistry, UsageCost}
 
-  test "Anthropic Cyber workspace and regular keys use the same served-model rates, including both cache TTLs" do
+  test "Anthropic Cyber program models use the published token rates, including both cache TTLs" do
     usage = %{
       "input_tokens" => 100,
       "output_tokens" => 10,
@@ -22,19 +22,17 @@ defmodule BeamWeaver.Models.UsageCostTest do
           {"claude-opus-4-7", 5, 25, 0.50, 6.25, 10},
           {"claude-sonnet-5", 2, 10, 0.20, 2.5, 4}
         ] do
-      normal = BeamWeaver.Models.init_chat_model!("anthropic:" <> id)
-      cyber = BeamWeaver.Models.init_chat_model!("anthropic:" <> id, api_key: :cyber)
-      assert normal.profile == cyber.profile
-      cost = UsageCost.calculate(cyber.profile, usage)
+      {:ok, profile} = ProfileRegistry.fetch(:anthropic, id)
+      cost = UsageCost.calculate(profile, usage)
       normalized = BeamWeaver.Anthropic.Messages.usage_metadata(usage)
-      assert UsageCost.calculate(normal.profile, normalized) == cost
+      assert UsageCost.calculate(profile, normalized) == cost
       assert_in_delta cost.input_cost_details.uncached, 100 * input / 1_000_000, 1.0e-12
       assert_in_delta cost.input_cost_details.cache_read, 50 * cached / 1_000_000, 1.0e-12
       assert_in_delta cost.input_cost_details.cache_write_5m_tokens, 10 * five_min / 1_000_000, 1.0e-12
       assert_in_delta cost.input_cost_details.cache_write_1h_tokens, 20 * one_hour / 1_000_000, 1.0e-12
       assert_in_delta cost.output_cost, 10 * output / 1_000_000, 1.0e-12
 
-      assert_in_delta UsageCost.calculate(cyber.profile, usage, inference_geo: :us).total_cost,
+      assert_in_delta UsageCost.calculate(profile, usage, inference_geo: :us).total_cost,
                       cost.total_cost * 1.1,
                       1.0e-12
     end
@@ -94,6 +92,12 @@ defmodule BeamWeaver.Models.UsageCostTest do
                     1.0e-12
 
     {:ok, cyber} = ProfileRegistry.fetch(:openai, "gpt-6-cyber")
+
+    {:ok, cyber_56} = ProfileRegistry.fetch(:openai, "gpt-5.6-cyber")
+
+    assert_in_delta UsageCost.calculate(cyber_56, %{input_tokens: 272_001, output_tokens: 1}).total_cost,
+                    (272_001 * 25 + 112.5) / 1_000_000,
+                    1.0e-12
 
     cost =
       UsageCost.calculate(cyber, %{input_tokens: 300_000, cache_write_30m_tokens: 1000, cache_write_12h_tokens: 2000})

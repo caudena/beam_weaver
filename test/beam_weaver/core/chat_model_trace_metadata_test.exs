@@ -62,6 +62,30 @@ defmodule BeamWeaver.Core.ChatModelTraceMetadataTest do
     assert metadata.response_metadata.service_tier == "default"
   end
 
+  test "WeaveScope events preserve delivered Anthropic speed and requested routing separately" do
+    model = BeamWeaver.Models.init_chat_model!("anthropic:claude-mythos-5-2", inference_geo: "global")
+
+    reply =
+      Message.assistant("Done.",
+        usage_metadata: %{input_tokens: 10, service_tier: "standard", speed: "fast", inference_geo: "us"}
+      )
+
+    opts = [exporter: Exporter, exporter_opts: [test_pid: self()]]
+    assert {:ok, ^reply} = ChatModel.trace_call(model, [Message.user("Hello")], opts, fn -> {:ok, reply} end)
+    assert_receive {:trace_export, :ok, run}
+
+    event =
+      :ok
+      |> BeamWeaver.Tracing.Exporters.WeaveScope.to_event(run)
+      |> BeamWeaver.JSON.encode!()
+      |> BeamWeaver.JSON.decode!()
+
+    assert event["usage"]["service_tier"] == "standard"
+    assert event["usage"]["speed"] == "fast"
+    assert event["inference_geo"] == "us"
+    assert event["metadata"]["invocation_params"]["inference_geo"] == "global"
+  end
+
   test "every built-in chat model leaves trace_metadata: out of its request" do
     models = [
       BeamWeaver.OpenAI.chat_model(model: "gpt-5.4-mini"),

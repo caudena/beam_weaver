@@ -45,7 +45,7 @@ specific API's documented options rather than inventing global feature keys.
 | --- | --- |
 | `:openai` | `api_key`, `organization`, `project`, `base_url` |
 | `:google` | `api_key`, `base_url` |
-| `:anthropic` | `api_key`, `base_url`, optional `cyber_api_key` selected with `api_key: :cyber` |
+| `:anthropic` | `api_key`, `base_url` |
 | `:deepseek` | `api_key`, `base_url`, `beta_base_url`, `anthropic_base_url` |
 | `:moonshot`, `:subq`, `:xai`, `:zai`, `:typesafe` | `api_key`, `base_url` |
 

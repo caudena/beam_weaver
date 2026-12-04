@@ -714,6 +714,7 @@ defmodule BeamWeaver.Core.ChatModel do
         metadata_first(usage, [:thinking_tokens]) ||
           metadata_first(output_details, [:thinking, :thinking_tokens]),
       service_tier: metadata_first(usage, [:service_tier, :pricing_tier, :speed]),
+      speed: metadata_first(usage, [:speed]),
       inference_geo: metadata_first(usage, [:inference_geo]),
       input_cost: metadata_first(usage, [:input_cost]),
       output_cost: metadata_first(usage, [:output_cost]),
