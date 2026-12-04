@@ -91,7 +91,7 @@ defmodule BeamWeaver.TestSupport.ProviderConformance do
     xai: "grok-4.3",
     xai_chat_completions: "grok-4.3",
     google: "gemini-3.5-flash",
-    moonshot: "kimi-k2.6",
+    moonshot: "kimi-k3.1-pro",
     zai: "glm-5.2",
     deepseek: "deepseek-v4-flash",
     deepseek_responses: "deepseek-v4-flash"
@@ -463,7 +463,7 @@ defmodule BeamWeaver.TestSupport.ProviderConformance do
             {@redacted, state}
 
           MapSet.member?(@dynamic_id_keys, normalized_key) and
-              is_binary(value) and value not in ["", @redacted] ->
+            is_binary(value) and value not in ["", @redacted] ->
             canonicalize_id(value, state)
 
           true ->

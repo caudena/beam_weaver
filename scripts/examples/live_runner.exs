@@ -21,8 +21,9 @@ defmodule BeamWeaver.Examples.LiveRunner do
     anthropic: [keys: ["ANTHROPIC_API_KEY"], model: "anthropic:claude-haiku-4-5"],
     google: [keys: ["GOOGLE_API_KEY", "GEMINI_API_KEY"], model: "google:gemini-3.5-flash"],
     xai: [keys: ["XAI_API_KEY"], model: "xai:grok-4.3"],
-    moonshot: [keys: ["MOONSHOT_API_KEY", "KIMI_API_KEY"], model: "moonshot:kimi-k2.6"],
+    moonshot: [keys: ["MOONSHOT_API_KEY", "KIMI_API_KEY"], model: "moonshot:kimi-k3.1-pro"],
     zai: [keys: ["ZAI_API_KEY"], model: "zai:glm-5.3-flash"],
+    subq: [keys: ["SUBQ_API_KEY"], model: "subq:subq-savant-1.4"],
     deepseek: [keys: ["DEEPSEEK_API_KEY"], model: "deepseek:deepseek-flash"],
     typesafe: [keys: ["TYPESAFE_API_KEY", "TYPESAFE_API"], model: nil]
   ]

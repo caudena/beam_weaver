@@ -72,14 +72,14 @@ defmodule BeamWeaver.Moonshot.StructuredOutputTest do
   defp kimi(script) do
     {:ok, script} = Agent.start_link(fn -> script end)
 
-    Models.init_chat_model!("moonshot:kimi-k2.6",
+    Models.init_chat_model!("moonshot:kimi-k3.1-pro",
       api_key: "test-key",
       transport: ScriptedTransport,
       transport_opts: [parent: self(), script: script]
     )
   end
 
-  test "an agent with tools gets a structured response from Kimi K2.6" do
+  test "an agent with tools gets a structured response from Kimi K3.1 Pro" do
     model =
       kimi([
         @lookup_call,
@@ -98,16 +98,13 @@ defmodule BeamWeaver.Moonshot.StructuredOutputTest do
     assert_received {:moonshot_request, _second}
     assert_received {:moonshot_request, final}
 
-    assert final["response_format"] == %{"type" => "json_object"}
+    assert final["response_format"]["type"] == "json_schema"
     refute Map.has_key?(final, "tools")
 
-    assert Enum.any?(
-             final["messages"],
-             &(&1["role"] == "system" and &1["content"] =~ "Required keys: order_id, carrier, days_until_delivery")
-           )
+    assert final["response_format"]["json_schema"]["schema"]["type"] == "object"
   end
 
-  test "the tool strategy on Kimi K2.6 offers the schema tool without forcing a tool choice" do
+  test "the tool strategy on Kimi K3.1 Pro offers the schema tool with required tool choice" do
     model =
       kimi([
         %{
@@ -131,10 +128,10 @@ defmodule BeamWeaver.Moonshot.StructuredOutputTest do
 
     assert_received {:moonshot_request, request}
     assert [%{"function" => %{"name" => "OrderStatus"}}] = request["tools"]
-    refute Map.has_key?(request, "tool_choice")
+    assert request["tool_choice"] == "required"
   end
 
-  test "Kimi K2.6 parses a JSON-mode reply against the schema on a direct call" do
+  test "Kimi K3.1 Pro parses a JSON Schema reply against the schema on a direct call" do
     model = kimi([%{"role" => "assistant", "content" => ~s({"answer": "pong"})}])
     schema = %{type: :object, properties: %{answer: %{type: :string}}, required: [:answer]}
 
@@ -142,15 +139,10 @@ defmodule BeamWeaver.Moonshot.StructuredOutputTest do
              ChatModel.invoke(model, [Message.user("ping")], response_format: %{name: "Answer", schema: schema})
 
     assert reply.metadata.parsed == %{"answer" => "pong"}
-    assert_received {:moonshot_request, %{"response_format" => %{"type" => "json_object"}}}
+    assert_received {:moonshot_request, %{"response_format" => %{"type" => "json_schema"}}}
   end
 
-  test "a forced tool choice is taken only where Kimi accepts it" do
-    model = Models.init_chat_model!("moonshot:kimi-k2.6")
-
-    refute BeamWeaver.Moonshot.ChatModel.forced_tool_choice?(model, [])
-    assert BeamWeaver.Moonshot.ChatModel.forced_tool_choice?(model, thinking: %{type: :disabled})
-    assert BeamWeaver.Moonshot.ChatModel.forced_tool_choice?(Models.init_chat_model!("moonshot:kimi-k3"), [])
-    refute BeamWeaver.Moonshot.ChatModel.forced_tool_choice?(Models.init_chat_model!("moonshot:kimi-k2.7-code"), [])
+  test "K3 supports forcing a schema tool" do
+    assert BeamWeaver.Moonshot.ChatModel.forced_tool_choice?(Models.init_chat_model!("moonshot:kimi-k3.1-pro"), [])
   end
 end

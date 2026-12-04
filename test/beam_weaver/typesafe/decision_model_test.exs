@@ -195,6 +195,8 @@ defmodule BeamWeaver.TypeSafe.DecisionModelTest do
       put_in(valid, ["answers", "route", "choice"], "unknown"),
       put_in(valid, ["answers", "route", "confidence"], nil),
       put_in(valid, ["answers", "route", "probabilities"], %{"fast" => 0.5}),
+      put_in(valid, ["answers", "route", "probabilities"], %{"powerful" => 0.5, "wrong" => 0.5}),
+      put_in(valid, ["answers", "route", "probabilities"], %{"fast" => 0.9, "powerful" => 0.1}),
       put_in(valid, ["answers", "severity", "legend"], %{}),
       put_in(valid, ["answers", "severity", "score"], 12),
       "not json",

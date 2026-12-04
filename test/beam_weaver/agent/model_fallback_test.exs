@@ -30,6 +30,69 @@ defmodule BeamWeaver.Agent.ModelFallbackTest do
     end
   end
 
+  test "eligibility is checked at each fallback attempt" do
+    primary = %FakeChatModel{responses: ["primary"]}
+    skipped = %FakeChatModel{responses: ["skipped"]}
+    available = %FakeChatModel{responses: ["available"]}
+    error = Error.new(:timeout, "timeout", %{retryable: true})
+    owner = self()
+
+    middleware =
+      ModelFallback.new(
+        fallbacks: [skipped, available],
+        eligible?: fn model -> model != skipped end
+      )
+
+    request = ModelRequest.new(model: primary)
+
+    assert {:ok, :recovered} =
+             ModelFallback.wrap_model_call(middleware, request, fn revised ->
+               send(owner, {:called, revised.model})
+               if revised.model == primary, do: {:error, error}, else: {:ok, :recovered}
+             end)
+
+    assert_receive {:called, ^primary}
+    assert_receive {:called, ^available}
+    refute_receive {:called, ^skipped}
+
+    all_skipped = ModelFallback.new(fallbacks: [skipped], eligible?: fn _ -> false end)
+
+    assert {:error, ^error} =
+             ModelFallback.wrap_model_call(all_skipped, request, fn _ -> {:error, error} end)
+
+    assert_raise ArgumentError, ~r/eligible\? must be/, fn ->
+      ModelFallback.new(fallbacks: [available], eligible?: :invalid)
+    end
+  end
+
+  test "an unavailable primary is skipped before calling its provider" do
+    primary = %FakeChatModel{responses: ["primary"]}
+    fallback = %FakeChatModel{responses: ["fallback"]}
+
+    middleware =
+      ModelFallback.new(
+        fallbacks: [fallback],
+        primary_eligible?: fn model -> model != primary end
+      )
+
+    assert {:ok, :fallback} =
+             ModelFallback.wrap_model_call(
+               middleware,
+               ModelRequest.new(model: primary),
+               fn revised ->
+                 assert revised.model == fallback
+                 {:ok, :fallback}
+               end
+             )
+
+    no_fallback = ModelFallback.new(primary_eligible?: fn _ -> false end)
+
+    assert {:error, %Error{type: :model_unavailable}} =
+             ModelFallback.wrap_model_call(no_fallback, ModelRequest.new(model: primary), fn _ ->
+               flunk("primary must not be called")
+             end)
+  end
+
   defmodule OverloadedTransport do
     @behaviour BeamWeaver.Transport
 

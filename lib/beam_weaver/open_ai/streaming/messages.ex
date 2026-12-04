@@ -41,7 +41,7 @@ defmodule BeamWeaver.OpenAI.Streaming.Messages do
 
     chunks =
       parsed_events
-      |> positioned_message_chunks()
+      |> positioned_message_chunks(provider)
       |> Enum.group_by(fn {position, _chunk} -> position end, fn {_position, chunk} -> chunk end)
 
     # A Chat Completions stream can send the finish reason and the usage in
@@ -61,10 +61,10 @@ defmodule BeamWeaver.OpenAI.Streaming.Messages do
 
   def typed_events(_body, _opts), do: []
 
-  defp positioned_message_chunks(parsed_events) do
+  defp positioned_message_chunks(parsed_events, provider \\ :openai) do
     parsed_events
     |> Enum.with_index()
-    |> Enum.reduce(%{chunks: [], event_index: nil, item_call_ids: %{}, item_names: %{}}, fn
+    |> Enum.reduce(%{provider: provider, chunks: [], event_index: nil, item_call_ids: %{}, item_names: %{}}, fn
       {event, event_index}, state ->
         apply_message_chunk_event(event, %{state | event_index: event_index})
     end)
@@ -140,6 +140,8 @@ defmodule BeamWeaver.OpenAI.Streaming.Messages do
     Enum.reduce(choices, state, fn choice, acc ->
       delta = choice["delta"] || %{}
 
+      {acc, delta} = chat_reasoning_delta(acc, delta)
+
       acc =
         if is_binary(delta["content"]) do
           emit_message_chunk(acc, Messages.ai_chunk(delta["content"]))
@@ -158,6 +160,12 @@ defmodule BeamWeaver.OpenAI.Streaming.Messages do
   end
 
   defp apply_message_chunk_event(_event, state), do: state
+
+  defp chat_reasoning_delta(%{provider: :subq} = state, %{"reasoning" => text} = delta) when is_binary(text) do
+    {emit_message_chunk(state, Messages.ai_chunk([ContentBlock.reasoning(text)])), Map.delete(delta, "reasoning")}
+  end
+
+  defp chat_reasoning_delta(state, delta), do: {state, delta}
 
   defp emit_message_chunk(state, chunk) do
     Map.update!(state, :chunks, &[{state.event_index, chunk} | &1])

@@ -30,12 +30,12 @@ defmodule BeamWeaver.OpenAI.RequestMetadataTest do
           api = unquote(api)
 
           assert {:error, %Error{type: :unsupported_model_param, message: unquote(message)} = error} =
-                   Models.init_chat_model("openai:gpt-4.1", api: api, api_key: "k", metadata: metadata)
+                   Models.init_chat_model("openai:gpt-5.4-mini", api: api, api_key: "k", metadata: metadata)
 
-          assert %{provider: :openai, model: "gpt-4.1", params: [:metadata]} = error.details
+          assert %{provider: :openai, model: "gpt-5.4-mini", params: [:metadata]} = error.details
 
           model =
-            Models.init_chat_model!("openai:gpt-4.1",
+            Models.init_chat_model!("openai:gpt-5.4-mini",
               api: api,
               api_key: "k",
               transport: Transport,
@@ -57,7 +57,7 @@ defmodule BeamWeaver.OpenAI.RequestMetadataTest do
             source: :summarization
           })
 
-        model = Models.init_chat_model!("openai:gpt-4.1", api: unquote(api), api_key: "k", metadata: metadata)
+        model = Models.init_chat_model!("openai:gpt-5.4-mini", api: unquote(api), api_key: "k", metadata: metadata)
 
         assert {:ok, %{"metadata" => sent}} = model.__struct__.request_body(model, [Message.user("ping")])
         assert map_size(sent) == 16

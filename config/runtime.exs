@@ -38,7 +38,10 @@ if config_env() != :test do
          :anthropic,
          Keyword.merge(
            Application.get_env(:beam_weaver, :anthropic, []),
-           compact.(api_key: non_blank.("ANTHROPIC_API_KEY"))
+           compact.(
+             api_key: non_blank.("ANTHROPIC_API_KEY"),
+             cyber_api_key: non_blank.("ANTHROPIC_CYBER_API_KEY")
+           )
          )
 
   config :beam_weaver,
@@ -52,6 +55,13 @@ if config_env() != :test do
          )
 
   google_api_key = first_env.(["GOOGLE_API_KEY", "GEMINI_API_KEY"])
+
+  config :beam_weaver,
+         :subq,
+         Keyword.merge(
+           Application.get_env(:beam_weaver, :subq, []),
+           compact.(api_key: non_blank.("SUBQ_API_KEY"), base_url: non_blank.("SUBQ_BASE_URL"))
+         )
 
   config :beam_weaver,
          :google,
@@ -127,6 +137,7 @@ config :beam_weaver, :examples,
     "google" => examples_env.("GOOGLE_API_KEY") || examples_env.("GEMINI_API_KEY"),
     "xai" => examples_env.("XAI_API_KEY"),
     "moonshot" => examples_env.("MOONSHOT_API_KEY") || examples_env.("KIMI_API_KEY"),
+    "subq" => examples_env.("SUBQ_API_KEY"),
     "zai" => examples_env.("ZAI_API_KEY"),
     "deepseek" => examples_env.("DEEPSEEK_API_KEY")
   }

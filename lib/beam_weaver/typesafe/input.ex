@@ -5,6 +5,7 @@ defmodule BeamWeaver.TypeSafe.Input do
   alias BeamWeaver.Core.DecisionModel.State
   alias BeamWeaver.MapAccess
   alias BeamWeaver.Provider.Validation
+  alias BeamWeaver.Provider.SystemOne
   alias BeamWeaver.Result
   alias BeamWeaver.TypeSafe.Question
 
@@ -111,26 +112,14 @@ defmodule BeamWeaver.TypeSafe.Input do
     instructions = Map.get(question, "instructions")
     criteria = Map.get(question, "criteria")
 
-    if entry?(instructions) and valid_criteria?(type, criteria),
+    if SystemOne.entry?(instructions) and valid_criteria?(type, criteria),
       do: {:ok, {id, if(type == "box", do: Map.delete(question, "criteria"), else: question)}},
       else: invalid("invalid #{type} question", %{question_id: id})
   end
 
   defp validate_question({id, _}), do: invalid("question requires a supported type", %{question_id: id})
 
-  defp entry?(value), do: is_nil(value) or is_binary(value) or is_map(value) or is_list(value)
-
-  defp valid_criteria?("choice", criteria) when is_map(criteria) and map_size(criteria) in 1..255,
-    do: Enum.all?(criteria, fn {key, value} -> key != "" and entry?(value) end)
-
-  defp valid_criteria?("score", criteria) when is_list(criteria),
-    do: length(criteria) in 2..10 and Enum.all?(criteria, &(not is_nil(&1) and entry?(&1)))
-
-  defp valid_criteria?(type, nil) when type in ["noul", "box"], do: true
-
-  defp valid_criteria?("noul", criteria) when is_map(criteria),
-    do: Enum.all?(criteria, fn {key, value} -> key in ["true", "false"] and entry?(value) end)
-
-  defp valid_criteria?(_type, _criteria), do: false
+  defp valid_criteria?("box", nil), do: true
+  defp valid_criteria?(type, criteria), do: SystemOne.valid_criteria?(type, criteria, 1..255)
   defp invalid(message, details \\ %{}), do: {:error, Error.new(:invalid_decision_input, message, details)}
 end

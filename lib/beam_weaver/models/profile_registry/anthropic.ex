@@ -6,6 +6,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
   alias BeamWeaver.Models.ProfileRegistry.Params
 
   @anthropic_deprecated_models %{
+    "claude-opus-4-5" => %{replacement: "claude-opus-5-5", shutdown_date: "2027-01-22"},
+    "claude-opus-4-5-20251101" => %{replacement: "claude-opus-5-5", shutdown_date: "2027-01-22"},
+    "claude-mythos-preview" => %{replacement: "claude-mythos-5-2"},
     "claude-opus-4" => %{
       replacement: "claude-opus-4-8",
       deprecated_at: "2026-04-14",
@@ -39,6 +42,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
   }
 
   @anthropic_retired_models %{
+    "claude-sonnet-4-5" => %{replacement: "claude-sonnet-5-5", shutdown_date: "2026-11-30"},
+    "claude-sonnet-4-5-20250929" => %{replacement: "claude-sonnet-5-5", shutdown_date: "2026-11-30"},
     "claude-opus-4-1-20250805" => %{
       replacement: "claude-opus-4-8",
       retirement_date: "2026-08-05"
@@ -489,6 +494,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
             batch_input_price_per_mtok: 2.50,
             batch_output_price_per_mtok: 12.50,
             fast_mode_price_multiplier: 6,
+            inference_geo_us_multiplier: 1.1,
             retirement_not_before: "2027-04-16",
             sampling_controls: :restricted,
             thinking_mode: :adaptive_only
@@ -514,29 +520,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
             fast_mode_price_multiplier: 6,
             inference_geo_us_multiplier: 1.1,
             retirement_not_before: "2027-02-05"
-          }
-        })
-      ),
-    {:anthropic, "claude-opus-4-5-20251101"} =>
-      Profile.new(
-        Map.merge(@claude_200k_profile, %{
-          id: "claude-opus-4-5-20251101",
-          name: "Claude Opus 4.5",
-          status: :active,
-          release_date: "2025-11-24",
-          last_updated: "2025-11-24",
-          reasoning_effort_levels: [:low, :medium, :high],
-          reasoning_effort_default: :high,
-          structured_output: false,
-          extra: %{
-            cache_read_price_per_mtok: 0.50,
-            cache_write_5m_price_per_mtok: 6.25,
-            cache_write_1h_price_per_mtok: 10.00,
-            input_price_per_mtok: 5.00,
-            output_price_per_mtok: 25.00,
-            batch_input_price_per_mtok: 2.50,
-            batch_output_price_per_mtok: 12.50,
-            retirement_not_before: "2026-11-24"
           }
         })
       ),
@@ -601,70 +584,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
             retirement_not_before: "2026-10-15"
           }
         })
-      ),
-    {:anthropic, "claude-sonnet-4-5-20250929"} =>
-      Profile.new(
-        Map.merge(@claude_200k_profile, %{
-          id: "claude-sonnet-4-5-20250929",
-          name: "Claude Sonnet 4.5",
-          release_date: "2025-09-29",
-          last_updated: "2025-09-29",
-          structured_output: false,
-          supported_params: Params.anthropic() -- [:effort, :reasoning_effort],
-          extra: %{
-            cache_read_price_per_mtok: 0.30,
-            cache_write_5m_price_per_mtok: 3.75,
-            cache_write_1h_price_per_mtok: 6.00,
-            input_price_per_mtok: 3.00,
-            output_price_per_mtok: 15.00,
-            batch_input_price_per_mtok: 1.50,
-            batch_output_price_per_mtok: 7.50,
-            retirement_not_before: "2026-09-29"
-          }
-        })
-      ),
-    {:anthropic, "claude-sonnet-4-5"} =>
-      Profile.new(
-        Map.merge(@claude_200k_profile, %{
-          id: "claude-sonnet-4-5",
-          name: "Claude Sonnet 4.5 (latest)",
-          release_date: "2025-09-29",
-          last_updated: "2025-09-29",
-          supported_params: Params.anthropic() -- [:effort, :reasoning_effort],
-          extra: %{
-            cache_read_price_per_mtok: 0.30,
-            cache_write_5m_price_per_mtok: 3.75,
-            cache_write_1h_price_per_mtok: 6.00,
-            input_price_per_mtok: 3.00,
-            output_price_per_mtok: 15.00,
-            batch_input_price_per_mtok: 1.50,
-            batch_output_price_per_mtok: 7.50,
-            retirement_not_before: "2026-09-29"
-          }
-        })
-      ),
-    {:anthropic, "claude-opus-4-5"} =>
-      Profile.new(
-        Map.merge(@claude_200k_profile, %{
-          id: "claude-opus-4-5",
-          name: "Claude Opus 4.5 (latest)",
-          release_date: "2025-11-24",
-          last_updated: "2025-11-24",
-          reasoning_effort_levels: [:low, :medium, :high],
-          reasoning_effort_default: :high,
-          extra: %{
-            cache_read_price_per_mtok: 0.50,
-            cache_write_5m_price_per_mtok: 6.25,
-            cache_write_1h_price_per_mtok: 10.00,
-            input_price_per_mtok: 5.00,
-            output_price_per_mtok: 25.00,
-            batch_input_price_per_mtok: 2.50,
-            batch_output_price_per_mtok: 12.50,
-            retirement_not_before: "2026-11-24"
-          }
-        })
       )
   }
+  # Anthropic assigns CVP access to the workspace. These are native model IDs.
+  @cvp_models ~w(claude-mythos-5-2 claude-mythos-5-1 claude-opus-5-5 claude-sonnet-5-5)
   @profiles Map.new(@profiles, fn {key, profile} ->
               extra =
                 profile.extra
@@ -676,31 +599,20 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
                   do: Map.put_new(extra, :cached_input_price_per_mtok, price),
                   else: extra
 
-              profile = %{profile | extra: extra}
+              extra =
+                if profile.id in @cvp_models, do: Map.put(extra, :access_program, :cyber_verification), else: extra
 
-              profile =
-                if profile.id in ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"] do
-                  %{
-                    profile
-                    | status: :deprecated,
-                      last_updated: "2026-10-19",
-                      extra:
-                        Map.merge(extra, %{
-                          deprecated_at: "2026-09-30",
-                          scheduled_shutdown_date: "2026-11-30",
-                          recommended_replacement: "claude-sonnet-5-5",
-                          lifecycle_source_url: "https://platform.claude.com/docs/en/about-claude/model-deprecations"
-                        })
-                  }
-                else
-                  profile
-                end
+              extra =
+                if profile.id in (@cvp_models ++ ~w(claude-opus-5 claude-opus-4-8 claude-opus-4-7 claude-sonnet-5)),
+                  do: Map.put(extra, :pricing_last_checked, "2026-12-04"),
+                  else: extra
 
-              {key, profile}
+              {key, %{profile | extra: extra}}
             end)
+
   def profiles, do: Map.values(@profiles)
 
-  def resolve(model) do
+  def validate_model(model) do
     cond do
       metadata = @anthropic_deprecated_models[model] ->
         ProfileRegistry.deprecated_error(:anthropic, model, "Anthropic model is deprecated", metadata)
@@ -709,7 +621,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Anthropic do
         ProfileRegistry.deprecated_error(:anthropic, model, "Anthropic model is retired", metadata)
 
       true ->
-        ProfileRegistry.fetch_or_fallback(@profiles, :anthropic, model)
+        :ok
     end
+  end
+
+  def resolve(model) do
+    with :ok <- validate_model(model), do: ProfileRegistry.fetch_or_fallback(@profiles, :anthropic, model)
   end
 end

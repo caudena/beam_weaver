@@ -23,6 +23,7 @@ defmodule BeamWeaver.OpenAI.ChatModel do
   alias BeamWeaver.OpenAI.ModelPolicy
   alias BeamWeaver.OpenAI.RequestMetadata
   alias BeamWeaver.Models.InvocationMetadata
+  alias BeamWeaver.Models.ProfileRegistry.OpenAI, as: Profiles
   alias BeamWeaver.Provider.ChatModel.Options, as: ChatOptions
   alias BeamWeaver.Provider.OpenAICompatibleClient, as: Compat
   alias BeamWeaver.Provider.StructuredOutput
@@ -164,7 +165,10 @@ defmodule BeamWeaver.OpenAI.ChatModel do
     metadata = Keyword.get(opts, :metadata, model.metadata)
 
     with :ok <- RequestMetadata.validate(metadata, Keyword.get(opts, :model, model.model)),
-         do: RequestBuilder.request_body(model, messages, opts)
+         {:ok, body} <- RequestBuilder.request_body(model, messages, opts),
+         :ok <- Profiles.validate_model(body["model"]) do
+      {:ok, body}
+    end
   end
 
   defp client(%__MODULE__{} = model) do

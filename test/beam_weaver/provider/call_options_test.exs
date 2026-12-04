@@ -14,7 +14,7 @@ defmodule BeamWeaver.Provider.CallOptionsTest do
           {"anthropic:claude-haiku-4-5", [reasoning_effort: :low], :reasoning_effort},
           {"google:gemini-3.5-flash", [reasoning_effort: :low], :reasoning_effort},
           {"xai:grok-4.6", [audio: %{voice: "alloy"}], :audio},
-          {"moonshot:kimi-k2.6", [top_k: 5], :top_k},
+          {"moonshot:kimi-k3.1-pro", [top_k: 5], :top_k},
           {"zai:glm-5.2", [top_k: 5], :top_k},
           {"deepseek:deepseek-v4-flash", [top_k: 5], :top_k}
         ] do
@@ -69,10 +69,10 @@ defmodule BeamWeaver.Provider.CallOptionsTest do
                model.__struct__.request_body(model, @messages, tools: [tool], tool_choice: "lookup_order")
     end
 
-    kimi = Models.init_chat_model!("moonshot:kimi-k2.6", thinking: %{type: :disabled})
+    kimi = Models.init_chat_model!("moonshot:kimi-k3.1-pro")
 
-    assert {:ok, %{"tool_choice" => %{"type" => "function", "function" => %{"name" => "lookup_order"}}}} =
-             kimi.__struct__.request_body(kimi, @messages, tools: [tool], tool_choice: "lookup_order")
+    assert {:ok, %{"tool_choice" => "required"}} =
+             kimi.__struct__.request_body(kimi, @messages, tools: [tool], tool_choice: :required)
   end
 
   test "a Responses API built-in tool on Chat Completions is an error, not an empty function" do
@@ -142,7 +142,7 @@ defmodule BeamWeaver.Provider.CallOptionsTest do
     assert {:ok, body} = gemini.__struct__.request_body(gemini, @messages, thinking_level: :low)
     assert body["generationConfig"]["thinkingConfig"]["thinkingLevel"] == :low
 
-    lite = Models.init_chat_model!("google:gemini-3.1-flash-lite")
+    lite = Models.init_chat_model!("google:gemini-3.1-pro-preview")
 
     assert {:error, %Error{type: :unsupported_feature, details: %{unsupported_tools: [:computer_use]}}} =
              lite.__struct__.request_body(lite, @messages, tools: [BeamWeaver.Google.Tools.computer_use()])

@@ -47,7 +47,7 @@ defmodule BeamWeaver.Google.LongDecodeTest do
     end
   end
 
-  for model_id <- ["gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"] do
+  for model_id <- ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"] do
     test "#{model_id} combines thinking-only and text hops, original requests, usage and signed parts" do
       thinking = %{"text" => "Reasoning", "thought" => true, "thoughtSignature" => "signed-1"}
 
@@ -368,7 +368,7 @@ defmodule BeamWeaver.Google.LongDecodeTest do
       end)
 
       client = Client.new([base_url: "http://127.0.0.1:#{port}", api_key: "test", timeout: 10_000] ++ client_opts)
-      result = Client.generate_content(client, "gemini-4-argon", %{"contents" => []}, call_opts)
+      result = Client.generate_content(client, "gemini-4-carbon", %{"contents" => []}, call_opts)
 
       case expected do
         :ok -> assert {:ok, %{"candidates" => [%{"finishReason" => "STOP"}]}} = result
@@ -379,9 +379,16 @@ defmodule BeamWeaver.Google.LongDecodeTest do
 
   defp model(script, opts \\ []) do
     {:ok, agent} = Agent.start_link(fn -> script end)
-    on_exit(fn -> if Process.alive?(agent), do: Agent.stop(agent) end)
 
-    {model_id, opts} = Keyword.pop(opts, :model, "gemini-4-argon")
+    on_exit(fn ->
+      try do
+        Agent.stop(agent)
+      catch
+        :exit, _ -> :ok
+      end
+    end)
+
+    {model_id, opts} = Keyword.pop(opts, :model, "gemini-4-carbon")
 
     model =
       Models.init_chat_model!(

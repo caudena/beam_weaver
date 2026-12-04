@@ -165,7 +165,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
 
   test "reasoning and context-management request options are preserved" do
     request_body = %{
-      "model" => "gpt-5-mini",
+      "model" => "gpt-5.4-mini",
       "input" => [
         %{"type" => "message", "role" => "user", "content" => "Hello"}
       ],
@@ -189,7 +189,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
       ]
     }
 
-    model = replay_model(write_gzip_cassette(request_body, response_body), model: "gpt-5-mini")
+    model = replay_model(write_gzip_cassette(request_body, response_body), model: "gpt-5.4-mini")
 
     assert {:ok, response} =
              CoreChatModel.invoke(model, [Message.user("Hello")],
@@ -210,7 +210,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
       )
 
     request_body = %{
-      "model" => "gpt-5-mini",
+      "model" => "gpt-5.4-mini",
       "input" => [
         %{
           "type" => "mcp_approval_response",
@@ -235,7 +235,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
       ]
     }
 
-    model = replay_model(write_gzip_cassette(request_body, response_body), model: "gpt-5-mini")
+    model = replay_model(write_gzip_cassette(request_body, response_body), model: "gpt-5.4-mini")
 
     assert {:ok, response} =
              CoreChatModel.invoke(model, [],
@@ -1316,7 +1316,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
     custom_tool = ToolCalling.custom("execute_code", description: "Execute python code.")
 
     first_request = %{
-      "model" => "gpt-5",
+      "model" => "gpt-5.4-mini",
       "input" => [Responses.message(:user, "Use the tool to evaluate 3^3.")],
       "stream" => false,
       "tools" => [custom_tool]
@@ -1338,7 +1338,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
     }
 
     second_request = %{
-      "model" => "gpt-5",
+      "model" => "gpt-5.4-mini",
       "input" => [
         Responses.message(:user, "Use the tool to evaluate 3^3."),
         %{"type" => "reasoning", "id" => "rs_1", "summary" => []},
@@ -1373,7 +1373,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
           {first_request, first_response},
           {second_request, second_response}
         ]),
-        model: "gpt-5"
+        model: "gpt-5.4-mini"
       )
 
     assert {:ok, first} =
@@ -1403,7 +1403,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
       )
 
     first_request = %{
-      "model" => "gpt-4.1",
+      "model" => "gpt-5.4-mini",
       "input" => [Responses.message(:user, "Draw a random short word in green font.")],
       "stream" => false,
       "tools" => [image_tool]
@@ -1436,7 +1436,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
     }
 
     second_request = %{
-      "model" => "gpt-4.1",
+      "model" => "gpt-5.4-mini",
       "input" => [
         Responses.message(:user, "Draw a random short word in green font."),
         %{
@@ -1485,7 +1485,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
           {first_request, first_response},
           {second_request, second_response}
         ]),
-        model: "gpt-4.1"
+        model: "gpt-5.4-mini"
       )
 
     assert {:ok, first} =
@@ -1526,7 +1526,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
       "What transport protocols does the 2025-03-26 version of the MCP spec support?"
 
     first_request = %{
-      "model" => "gpt-5-nano",
+      "model" => "gpt-5.4-mini",
       "input" => [Responses.message(:user, prompt)],
       "stream" => false,
       "include" => ["reasoning.encrypted_content"],
@@ -1560,7 +1560,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
     }
 
     second_request = %{
-      "model" => "gpt-5-nano",
+      "model" => "gpt-5.4-mini",
       "input" => [
         Responses.message(:user, prompt),
         %{
@@ -1606,7 +1606,7 @@ defmodule BeamWeaver.OpenAI.BuiltInToolsTest do
           {first_request, first_response},
           {second_request, second_response}
         ]),
-        model: "gpt-5-nano"
+        model: "gpt-5.4-mini"
       )
 
     assert {:ok, first} =

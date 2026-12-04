@@ -16,6 +16,7 @@ defmodule BeamWeaver.OpenAI.ChatCompletionsModel do
   use BeamWeaver.Provider.RedactedInspect
 
   alias BeamWeaver.Models.InvocationMetadata
+  alias BeamWeaver.Models.ProfileRegistry.OpenAI, as: Profiles
   alias BeamWeaver.OpenAI.ChatCompletions.Messages
   alias BeamWeaver.OpenAI.ChatCompletions.Options.Body
   alias BeamWeaver.OpenAI.ChatModel.TokenCounter
@@ -100,7 +101,19 @@ defmodule BeamWeaver.OpenAI.ChatCompletionsModel do
     metadata = Keyword.get(opts, :metadata, model.metadata)
 
     with :ok <- RequestMetadata.validate(metadata, Keyword.get(opts, :model, model.model)),
-         do: Body.to_body(model, messages, opts)
+         {:ok, body} <- Body.to_body(model, messages, opts),
+         :ok <- Profiles.validate_model(body["model"]) do
+      if Keyword.has_key?(opts, :access_programs) or Map.has_key?(body, "access_programs") do
+        {:error,
+         BeamWeaver.Core.Error.new(:unsupported_model_param, "OpenAI access_programs requires the Responses API", %{
+           provider: :openai,
+           params: [:access_programs],
+           alternative_api: :responses
+         })}
+      else
+        {:ok, body}
+      end
+    end
   end
 
   def count_tokens(%__MODULE__{} = model, input, opts), do: TokenCounter.count_text(model, input, opts)

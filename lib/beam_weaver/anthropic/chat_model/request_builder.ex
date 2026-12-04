@@ -95,6 +95,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
          :ok <- validate_model_features(model, opts),
          :ok <- validate_fallback_credit_params(model, opts),
          fallbacks = option(model, opts, :fallbacks),
+         :ok <- validate_fallback_models(fallbacks),
          {:ok, body} <-
            shared_body(model, messages, opts, tools, fallbacks, option(model, opts, :fallback_credit_token)) do
       {:ok,
@@ -553,6 +554,19 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
       is_nil(Keyword.get(opts, :structured_output)) and
       is_nil(MapAccess.get(option(model, opts, :output_config), :format))
   end
+
+  defp validate_fallback_models(fallbacks) when is_list(fallbacks) do
+    Enum.reduce_while(fallbacks, :ok, fn fallback, :ok ->
+      id = if is_map(fallback), do: BeamWeaver.MapAccess.get(fallback, :model), else: fallback
+
+      case BeamWeaver.Models.ProfileRegistry.Anthropic.validate_model(id) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp validate_fallback_models(_), do: :ok
 
   defp validate_fallback_credit_params(model, opts) do
     token = option(model, opts, :fallback_credit_token)

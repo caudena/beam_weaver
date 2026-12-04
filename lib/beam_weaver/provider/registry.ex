@@ -15,6 +15,7 @@ defmodule BeamWeaver.Provider.Registry do
     BeamWeaver.XAI.Provider,
     BeamWeaver.Google.Provider,
     BeamWeaver.TypeSafe.Provider,
+    BeamWeaver.SubQ.Provider,
     BeamWeaver.Moonshot.Provider,
     BeamWeaver.ZAI.Provider,
     BeamWeaver.DeepSeek.Provider,

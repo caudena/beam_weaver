@@ -152,6 +152,7 @@
   "Moonshot (Kimi)": [BeamWeaver.Moonshot, ~r/^BeamWeaver\.Moonshot\./],
   xAI: [BeamWeaver.XAI, ~r/^BeamWeaver\.XAI\./],
   "Z.ai": [BeamWeaver.ZAI, ~r/^BeamWeaver\.ZAI\./],
+  SubQ: [BeamWeaver.SubQ, ~r/^BeamWeaver\.SubQ\./],
   TypeSafe: [
     BeamWeaver.TypeSafe,
     ~r/^BeamWeaver\.TypeSafe\./,

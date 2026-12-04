@@ -42,11 +42,10 @@ This lists checked-in profiles, not your account's live entitlements. A few
 bare prefixes can be inferred, but explicit provider names avoid ambiguity.
 An identifier's presence in a profile does not grant access to that model.
 
-Models scheduled for retirement remain usable until shutdown. Their profiles
-expose `status: :deprecated`, `extra.scheduled_shutdown_date` and
-`extra.recommended_replacement`. Retired identifiers return an error with
-replacement guidance. An unsupported identifier can still be available from
-its provider; BeamWeaver's registry describes the integrations it implements.
+The built-in catalog excludes models marked deprecated or retired.
+Selecting a known deprecated ID returns a local error with replacement
+guidance, including while a provider still accepts requests from existing
+accounts. Choose the replacement explicitly to use its capabilities and rates.
 
 ## Create a model
 
@@ -184,7 +183,7 @@ terminal `Error` event carries the failure.
 | `:transport_error`, `:http_error` | Inspect transport/status details |
 
 Add `ModelRetry` to an agent or implement a bounded direct-call policy for
-failed requests. [Gemini 4 Argon and Carbon](providers/google.md#gemini-4) also resume
+failed requests. [Gemini 4 Carbon](providers/google.md#gemini-4) also resumes
 interrupted long-decode hops within a call. `ModelFallback` can choose
 another model after failure. With fallback outside retry, each model gets
 its own retry budget; see [Built-in Middleware](builtin_middleware.md).
@@ -204,7 +203,7 @@ Reasoning configuration is provider-specific:
 | Anthropic | `thinking:` and `reasoning_effort:` / `effort:` |
 | Google | `thinking_level:` or `thinking_budget:`, plus `include_thoughts:` |
 | DeepSeek, Z.ai | `thinking:` and model-supported reasoning effort |
-| Moonshot | `thinking:` for Kimi K2; reasoning effort for Kimi K3 |
+| Moonshot | `reasoning_effort:` for the Kimi K3 series |
 
 Profiles expose accepted effort levels and defaults. Returned reasoning, when
 provided, uses content blocks; do not assume every provider returns it or

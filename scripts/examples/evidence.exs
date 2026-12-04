@@ -9,6 +9,7 @@ defmodule BeamWeaver.Examples.Evidence do
     "api.x.ai" => :xai,
     "api.moonshot.ai" => :moonshot,
     "api.z.ai" => :zai,
+    "api.subq.ai" => :subq,
     "api.deepseek.com" => :deepseek,
     "api.typesafe.ai" => :typesafe
   }

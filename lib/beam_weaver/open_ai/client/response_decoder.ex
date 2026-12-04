@@ -58,9 +58,9 @@ defmodule BeamWeaver.OpenAI.Client.ResponseDecoder do
 
   # A collected stream decodes to the Chat Completions response its events add
   # up to, so it becomes the same message as a non-streamed response.
-  def chat_completions_stream_response(result, opts, config) do
+  def chat_completions_stream_response(result, opts, config, events \\ nil) do
     ResponseDecoder.decode(result, decoder_opts(config), fn response ->
-      case response.body |> Streaming.events() |> OpenAICompatibleStreaming.chat_completion() do
+      case OpenAICompatibleStreaming.chat_completion(events || Streaming.events(response.body), config.provider) do
         %{"choices" => []} ->
           {:error, Error.new(:invalid_response, "#{config.provider_name} chat-completions stream had no choices")}
 
@@ -73,11 +73,8 @@ defmodule BeamWeaver.OpenAI.Client.ResponseDecoder do
   # Ends a live Chat Completions stream with the complete reply: the response
   # the stream's events add up to, decoded by `decode` like a non-streamed one.
   def finish_chat_completions_typed_events(state, %Response{} = response, opts, config, decode) do
-    OpenAICompatibleStreaming.finish_typed_events(state, config.provider, fn events ->
-      case OpenAICompatibleStreaming.chat_completion(events) do
-        %{"choices" => []} -> :none
-        completion -> completion |> ResponseDecoder.attach_headers(response, decoder_opts(config, opts)) |> decode.()
-      end
+    OpenAICompatibleStreaming.finish_completion_events(state, config.provider, fn completion ->
+      completion |> ResponseDecoder.attach_headers(response, decoder_opts(config, opts)) |> decode.()
     end)
   end
 

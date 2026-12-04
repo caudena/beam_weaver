@@ -144,7 +144,9 @@ defmodule BeamWeaver.Google.ChatModel do
     requested_tools = option(model, opts, :tools) || []
     requested_tool_choice = option(model, opts, :tool_choice)
 
-    with :ok <- ParamPolicy.validate(model.profile, params, policy, api: :generate_content),
+    with :ok <- BeamWeaver.Models.ProfileRegistry.Google.validate_model(model.model),
+         :ok <- BeamWeaver.Models.ProfileRegistry.Google.validate_model(opts[:model]),
+         :ok <- ParamPolicy.validate(model.profile, params, policy, api: :generate_content),
          :ok <- validate_thinking_level(model, opts),
          :ok <- validate_builtin_tools(model, requested_tools),
          {:ok, {system, contents}} <- Messages.encode_messages(messages, opts),

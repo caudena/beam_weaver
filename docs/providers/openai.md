@@ -111,6 +111,68 @@ Standard rates in USD per million tokens are listed below. Prompts over
 
 [OpenAI API pricing](https://developers.openai.com/api/docs/pricing)
 
+## Daybreak on named models
+
+OpenAI's **OpenAI Daybreak** catalog lists two current specialized Cyber
+models. Their BeamWeaver IDs are `openai:gpt-6-cyber` and
+`openai:gpt-5.6-cyber`. Both require Daybreak Red access. GPT-6 Cyber also
+requires separate model approval. [OpenAI Daybreak catalog](https://developers.openai.com/api/docs/models/all) · [GPT-6 Cyber](https://developers.openai.com/api/docs/models/gpt-6-cyber) · [GPT-5.6 Cyber](https://developers.openai.com/api/docs/models/gpt-5.6-cyber)
+
+### Models eligible for an access program
+
+Choose the API model with `model` and the Daybreak program with
+`access_programs.cyber`. For example, an approved Red project can select
+either `gpt-6.2-sol` or `gpt-6.2-astra` with `daybreak_blue`. BeamWeaver
+sends the chosen model ID unchanged. Selecting a program does not route
+the request to a different model. [OpenAI Daybreak model matrix](https://developers.openai.com/api/docs/guides/daybreak)
+
+| Named API models | Required organization approval | Value to send in Responses |
+| --- | --- | --- |
+| `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra` | Red | `daybreak_blue` |
+| `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` | Blue or Red | `daybreak_blue` |
+| `gpt-6-cyber` | Red plus separate model approval | `daybreak_red` |
+| `gpt-5.6-cyber` | Red | `daybreak_red` |
+
+Pass the selection at model construction or invocation. This example builds
+a request locally so you can inspect both fields before sending it.
+
+```elixir
+alias BeamWeaver.Core.Message
+alias BeamWeaver.OpenAI.ChatModel
+
+model = BeamWeaver.Models.init_chat_model!("openai:gpt-6.2-sol")
+{:ok, body} = ChatModel.request_body(model, [Message.user("Summarize this change.")],
+  access_programs: %{cyber: :daybreak_blue})
+%{"model" => "gpt-6.2-sol", "access_programs" => %{"cyber" => "daybreak_blue"}} = body
+```
+
+The registry lists the documented program in `profile.extra[:access_program]`.
+API use requires an approved organization and a named project with the
+appropriate level enabled. Individual ChatGPT approval alone does not grant
+API-key access. GPT-6 Cyber also requires an IP allowlist and, for
+zero-retention projects, Private Safety Processing. Supply a stable,
+pseudonymous end-user `safety_identifier:` for GPT-6 Cyber.
+[Project setup and requirements](https://developers.openai.com/api/docs/guides/daybreak)
+
+If the selection is omitted, GPT-6.2 Astra, GPT-6.2 Sol and GPT-6.1 Terra
+default to standard safeguards. Other Blue-compatible models resolve the
+default from project access. The named Cyber models default to Red.
+OpenAI can return the effective program in
+`reply.response_metadata[:access_programs]`. Use Responses for explicit
+program selection. [Daybreak defaults](https://developers.openai.com/api/docs/guides/daybreak#understand-defaults-when-omitted)
+
+### Pricing follows the model
+
+For example, Standard short-context rates per million tokens for
+`gpt-6.2-sol` are $2 input, $0.10 cached input and $10 output. For
+`gpt-6.2-astra` they are $8, $0.40 and $40, even though both use the same
+program value. For a pre-call estimate, pass the selected named profile to
+`BeamWeaver.Models.UsageCost.calculate/3`. For a completed call, look up
+`reply.response_metadata.model.model` (the served model), then pass its
+profile and `reply.usage_metadata` to the calculator. Service tier, prompt
+length, hosted tools and contract terms can affect the invoice.
+[OpenAI API pricing](https://developers.openai.com/api/docs/pricing)
+
 ## Options
 
 | Option | Meaning |
@@ -363,23 +425,18 @@ redaction; [Guardrails](../guardrails.md) explains those boundaries.
 
 ## Models
 
-Limits are local profile data. A dash means not applicable or not recorded,
-not an unlimited allowance.
+The table lists checked-in model profiles. A dash indicates a limit that is inapplicable or unrecorded.
 
 | Model | Input / output tokens | Operations and capabilities |
 | --- | --- | --- |
-| `openai:gpt-4.1` | 1,047,576 / 32,768 | chat; text, image, PDF; tools; structured output |
-| `openai:gpt-5` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5-mini` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5-nano` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.4` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.4-mini` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5.4-nano` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.4-pro` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.5` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.5-pro` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-5.6-cyber` | 272,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.6-luna` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5.6-sol` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-5.6-sol` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.6-terra` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-6-astra` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-6-cyber` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
@@ -397,10 +454,8 @@ not an unlimited allowance.
 | `openai:text-embedding-3-small` | 8,191 / — | embedding; text |
 
 
-GPT-5, GPT-5 Mini and GPT-5 Nano are scheduled to retire on December 11, 2026;
-GPT-4.1 on January 14, 2027; and GPT-5.4 Nano on April 1, 2027. Their profiles
-retain support until retirement and include recommended replacements. See
-OpenAI's [deprecation notices](https://developers.openai.com/api/docs/deprecations).
+Deprecated model IDs are excluded from the supported registry. Choose a
+current model before invoking. [OpenAI deprecation notices](https://developers.openai.com/api/docs/deprecations)
 
 Profiles include aliases and access-controlled models; account access is not
 implied. Azure routing and OpenAI managed-agent resources are outside this

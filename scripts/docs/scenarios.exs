@@ -5,7 +5,11 @@ defmodule BeamWeaver.Docs.Scenarios do
   # live here; selectors must match exactly once so documentation edits cannot
   # silently discard a scenario or change how its examples are checked.
   @scenarios %{
-    "README.md" => [{"## Your first agent", "first-agent", ["live"]}],
+    "README.md" => [
+      {"## Your first agent", "first-agent", ["live"]},
+      {"## Durable workflows with the Graph DSL", "durable-graph", []},
+      {"## Human-in-the-loop and deterministic testing", "hitl-testing", []}
+    ],
     "docs/installation.md" => [
       {"## Configure OpenAI", "openai", ["live"]},
       {"## Use Google instead", "google", ["live"]},

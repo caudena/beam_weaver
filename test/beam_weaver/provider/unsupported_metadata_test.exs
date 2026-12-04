@@ -10,7 +10,7 @@ defmodule BeamWeaver.Provider.UnsupportedMetadataTest do
   # before any request, when the model is created and on a call. It used to
   # be dropped without a word.
   for {id, api_opts} <- [
-        {"moonshot:kimi-k2.6", []},
+        {"moonshot:kimi-k3.1-pro", []},
         {"deepseek:deepseek-v4-flash", []},
         {"deepseek:deepseek-v4-flash", [api: :responses]},
         {"zai:glm-5.2", []}

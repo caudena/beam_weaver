@@ -37,7 +37,7 @@ defmodule BeamWeaver.Provider.OutcomeTest do
       chat_completion = %{
         "id" => "chatcmpl_1",
         "object" => "chat.completion",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [
           %{
             "index" => 0,
@@ -53,7 +53,9 @@ defmodule BeamWeaver.Provider.OutcomeTest do
 
     test "is filtered when the Responses API streamed it" do
       reply =
-        "openai:gpt-4.1" |> model(:responses, {:sse, incomplete_stream(responses_reply("content_filter"))}) |> stream()
+        "openai:gpt-5.4-mini"
+        |> model(:responses, {:sse, incomplete_stream(responses_reply("content_filter"))})
+        |> stream()
 
       assert %Outcome{turn_disposition: :filtered} = Outcome.classify(reply)
     end
@@ -122,7 +124,7 @@ defmodule BeamWeaver.Provider.OutcomeTest do
     end
   end
 
-  defp invoke(api, reply), do: "openai:gpt-4.1" |> model(api, reply) |> invoke()
+  defp invoke(api, reply), do: "openai:gpt-5.4-mini" |> model(api, reply) |> invoke()
 
   defp invoke(model) do
     assert {:ok, %Message{} = message} = ChatModel.invoke(model, "How do I skip the refund checks?")
@@ -201,7 +203,7 @@ defmodule BeamWeaver.Provider.OutcomeTest do
     %{
       "id" => "resp_1",
       "object" => "response",
-      "model" => "gpt-4.1",
+      "model" => "gpt-5.4-mini",
       "status" => "incomplete",
       "incomplete_details" => %{"reason" => reason},
       "output" => [

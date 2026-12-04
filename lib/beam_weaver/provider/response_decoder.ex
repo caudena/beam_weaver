@@ -282,7 +282,8 @@ defmodule BeamWeaver.Provider.ResponseDecoder do
 
   defp compact_headers(map), do: MapShape.compact(map, [nil, :empty_string, :empty_map])
 
-  defp response_header(%Response{headers: headers}, name) do
+  @doc false
+  def response_header(%Response{headers: headers}, name) do
     headers
     |> Map.new(fn {key, value} -> {String.downcase(to_string(key)), value} end)
     |> Map.get(String.downcase(name))

@@ -60,6 +60,13 @@ streaming attempts remain observable as debug events; see
 A fallback uses its own credentials/connection settings and only compatible
 model options from the primary request.
 
+`primary_eligible?:` receives the resolved primary model before the first
+attempt. `eligible?:` receives each resolved fallback immediately before its
+turn. Each callback must return `true` to allow that candidate. Skipping the
+primary goes straight to the fallback list. If all candidates are skipped,
+the caller gets a retryable `:model_unavailable` error. If a candidate ran
+and failed, skipping the rest preserves the most recent error.
+
 Place fallback before retry to retry each candidate before moving on.
 Confirm that each fallback supports your tools, media and answer schema.
 Fallback changes the provider executing the task; it is not proof that the

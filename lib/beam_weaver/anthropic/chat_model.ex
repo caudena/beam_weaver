@@ -87,6 +87,7 @@ defmodule BeamWeaver.Anthropic.ChatModel do
     opts =
       opts
       |> ChatOptions.keyword_options()
+      |> Keyword.replace_lazy(:api_key, &Client.resolve_api_key/1)
       |> Compat.expand_base_url(endpoint: "v1/messages", count_tokens_endpoint: "v1/messages/count_tokens")
 
     model = Keyword.get(opts, :model, @default_model)

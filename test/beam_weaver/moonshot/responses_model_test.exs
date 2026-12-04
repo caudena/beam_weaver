@@ -38,7 +38,7 @@ defmodule BeamWeaver.Moonshot.ResponsesModelTest do
                model.__struct__.request_body(model, [Message.user("hello")], reasoning_effort: :low)
     end
 
-    assert Models.init_chat_model!("moonshot:kimi-k2.6").profile.status == :deprecated
+    assert {:error, %{type: :deprecated_model}} = Models.init_chat_model("moonshot:kimi-k2.6")
   end
 
   test "sends native hosted search and replays reasoning and tool calls in a stateless follow-up" do

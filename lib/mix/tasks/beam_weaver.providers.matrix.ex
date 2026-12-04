@@ -35,7 +35,7 @@ defmodule Mix.Tasks.BeamWeaver.Providers.Matrix do
   defp check!([]), do: Mix.raise("provider compatibility matrix is empty")
 
   defp check!(matrix) do
-    required = [:anthropic, :deepseek, :fake, :google, :openai, :typesafe, :xai, :zai]
+    required = [:anthropic, :deepseek, :fake, :google, :openai, :subq, :typesafe, :xai, :zai]
 
     case required -- Enum.map(matrix, & &1.provider) do
       [] -> Mix.shell().info("provider compatibility matrix OK")

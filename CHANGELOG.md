@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.3 - 2026-12-04
+
+- Added SubQ Savant 1.4 for streaming chat, function calls and JSON Schema
+  output, and SubQ Snap for typed yes/no, choice and score decisions.
+  [SubQ provider guide](docs/providers/subq.md)
+- Added explicit Anthropic Cyber workspace credential selection for Messages
+  and token counting. The registry identifies Mythos 5.2, Mythos 5.1, Opus
+  5.5 and Sonnet 5.5 as current Cyber Verification Program models.
+  [Anthropic provider guide](docs/providers/anthropic.md#cyber-verification-program)
+- Verified direct Anthropic API pricing for all eight current and earlier
+  Cyber workspace models. Cost estimates now reconcile native cache counters
+  with normalized usage and account for delivered Fast mode, Batch and
+  explicitly selected US-only routing. [Cyber workspace pricing](docs/providers/anthropic.md#cyber-workspace-pricing)
+- Removed deprecated OpenAI GPT, Claude 4.5 Opus and Sonnet, Gemini and Kimi
+  K2 models from the built-in catalog. Initialization reports a replacement
+  before a provider call. [Model lifecycle](docs/models.md)
+- Fallbacks can skip unavailable models.
+- Documented model selection for Daybreak and exposed the supported program
+  on the named model profiles. Added GPT-5.6 Cyber and updated GPT-5.6 Sol
+  pricing after its promotion. Cost estimates use concrete model rates.
+  [Daybreak on named models](docs/providers/openai.md#daybreak-on-named-models)
+
 ## 1.0.2 - 2026-11-19
 
 - Added GPT-6.2 Astra, Sol, and the Trusted Access Astra for Law configuration

@@ -110,10 +110,10 @@ defmodule BeamWeaver.Provider.HTTPClient do
   defp typed_item(%BeamWeaver.Stream.Envelope{} = envelope, _provider), do: envelope
   defp typed_item(event, provider), do: BeamWeaver.Stream.envelope(event, metadata: %{provider: provider})
 
-  @spec collect_sse(t(), json_body(), keyword(), Streaming.error_decoder()) ::
+  @spec collect_sse(t(), json_body(), keyword(), Streaming.collected_decoder()) ::
           {:ok, term()} | {:error, term()}
   def collect_sse(%__MODULE__{} = client, body, opts, decoder)
-      when (is_map(body) or is_binary(body)) and is_function(decoder, 1) do
+      when (is_map(body) or is_binary(body)) and (is_function(decoder, 1) or is_function(decoder, 2)) do
     with {:ok, client} <- authenticate(client, opts) do
       request = request(client, body, opts)
 
@@ -122,7 +122,8 @@ defmodule BeamWeaver.Provider.HTTPClient do
         request,
         transport_opts(client, request, opts),
         decoder,
-        provider: client.provider
+        provider: client.provider,
+        require_sse_done: opts[:require_sse_done]
       )
     end
   end
@@ -190,6 +191,7 @@ defmodule BeamWeaver.Provider.HTTPClient do
   def provider_label(:google), do: "Google"
   def provider_label(:xai), do: "xAI"
   def provider_label(:moonshot), do: "Moonshot"
+  def provider_label(:subq), do: "SubQ"
   def provider_label(:zai), do: "Z.ai"
   def provider_label(:deepseek), do: "DeepSeek"
   def provider_label(:typesafe), do: "TypeSafe"

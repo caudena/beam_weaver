@@ -9,6 +9,12 @@ defmodule BeamWeaver.Agent.Middleware.ModelFallback do
       `model` declaration is.
     * `:retry_on` - which errors switch models: `:error` (the default, every
       error), an error type or a list of types, or a function of the error.
+    * `:eligible?` - optional one-argument function checked just before each
+      fallback attempt. Returning false skips that model and preserves the
+      latest error when no eligible fallback remains.
+    * `:primary_eligible?` - optional one-argument function checked before the
+      primary attempt. Returning false skips it and tries eligible fallbacks;
+      an unavailable error is returned if none can answer.
 
   A fallback gets the agent's model options that its profile takes, such as
   `temperature:`; the ones it doesn't take, such as `top_k:` for an OpenAI
@@ -26,12 +32,23 @@ defmodule BeamWeaver.Agent.Middleware.ModelFallback do
   alias BeamWeaver.Agent.ProviderProfile
   alias BeamWeaver.Core.Error
 
-  defstruct fallbacks: [], retry_on: :error
+  defstruct fallbacks: [], retry_on: :error, eligible?: nil, primary_eligible?: nil
 
   def new(opts \\ []) do
+    eligible? = Keyword.get(opts, :eligible?)
+    primary_eligible? = Keyword.get(opts, :primary_eligible?)
+
+    unless is_nil(eligible?) or is_function(eligible?, 1),
+      do: raise(ArgumentError, "eligible? must be a one-argument function")
+
+    unless is_nil(primary_eligible?) or is_function(primary_eligible?, 1),
+      do: raise(ArgumentError, "primary_eligible? must be a one-argument function")
+
     %__MODULE__{
       fallbacks: opts |> Keyword.get(:fallbacks, Keyword.get(opts, :models, [])) |> Enum.map(&resolve_model!/1),
-      retry_on: Keyword.get(opts, :retry_on, :error)
+      retry_on: Keyword.get(opts, :retry_on, :error),
+      eligible?: eligible?,
+      primary_eligible?: primary_eligible?
     }
   end
 
@@ -40,16 +57,23 @@ defmodule BeamWeaver.Agent.Middleware.ModelFallback do
 
   @impl true
   def wrap_model_call(%__MODULE__{} = middleware, %ModelRequest{} = request, handler) do
-    case handler.(request) do
-      {:error, %Error{} = error} = result ->
-        if fallback_error?(middleware.retry_on, error) do
-          try_fallbacks(middleware.fallbacks, request, handler, result)
-        else
-          result
-        end
+    if eligible?(middleware.primary_eligible?, request.model) do
+      case handler.(request) do
+        {:error, %Error{} = error} = result ->
+          if fallback_error?(middleware.retry_on, error) do
+            try_fallbacks(middleware.fallbacks, request, handler, result, middleware.eligible?)
+          else
+            result
+          end
 
-      other ->
-        other
+        other ->
+          other
+      end
+    else
+      unavailable =
+        {:error, Error.new(:model_unavailable, "primary model is temporarily unavailable", %{retryable: true})}
+
+      try_fallbacks(middleware.fallbacks, request, handler, unavailable, middleware.eligible?)
     end
   end
 
@@ -62,20 +86,27 @@ defmodule BeamWeaver.Agent.Middleware.ModelFallback do
 
   defp resolve_model!(model), do: model
 
-  defp try_fallbacks([], _request, _handler, result), do: result
+  defp try_fallbacks([], _request, _handler, result, _eligible?), do: result
 
-  defp try_fallbacks([model | rest], request, handler, _last_error) do
-    request
-    |> ModelRequest.override(
-      model: model,
-      model_opts: Helpers.call_options_for(request.model_opts || [], request.model, model)
-    )
-    |> handler.()
-    |> case do
-      {:error, %Error{}} = error -> try_fallbacks(rest, request, handler, error)
-      other -> other
+  defp try_fallbacks([model | rest], request, handler, last_error, eligible?) do
+    if eligible?(eligible?, model) do
+      request
+      |> ModelRequest.override(
+        model: model,
+        model_opts: Helpers.call_options_for(request.model_opts || [], request.model, model)
+      )
+      |> handler.()
+      |> case do
+        {:error, %Error{}} = error -> try_fallbacks(rest, request, handler, error, eligible?)
+        other -> other
+      end
+    else
+      try_fallbacks(rest, request, handler, last_error, eligible?)
     end
   end
+
+  defp eligible?(nil, _model), do: true
+  defp eligible?(fun, model) when is_function(fun, 1), do: fun.(model) == true
 
   defp fallback_error?(:error, %Error{}), do: true
   defp fallback_error?(:all, _error), do: true

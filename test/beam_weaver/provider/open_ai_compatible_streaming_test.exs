@@ -67,6 +67,57 @@ defmodule BeamWeaver.Provider.OpenAICompatibleStreamingTest do
     assert error.message == "Test provider stream body must be binary"
   end
 
+  test "Savant's incremental reply matches the collected reply across transport batches" do
+    usage = %{"prompt_tokens" => 5, "completion_tokens" => 7, "total_tokens" => 12}
+
+    deltas = [
+      %{"reasoning" => "inspect "},
+      %{"reasoning" => "order"},
+      %{
+        "tool_calls" => [
+          %{"index" => 0, "id" => "call-1", "function" => %{"name" => "lookup", "arguments" => "{\"id\":"}}
+        ]
+      },
+      %{"tool_calls" => [%{"index" => 0, "function" => %{"arguments" => "42}"}}]}
+    ]
+
+    events =
+      Enum.map(deltas, &%{"data" => %{"id" => "r1", "choices" => [%{"index" => 0, "delta" => &1}]}}) ++
+        [
+          %{"data" => %{"choices" => [%{"index" => 0, "delta" => %{}, "finish_reason" => "tool_calls"}]}},
+          %{"data" => %{"choices" => [], "usage" => usage}}
+        ]
+
+    expected = Streaming.chat_completion(events, :subq)
+    assert get_in(expected, ["choices", Access.at(0), "message", "reasoning"]) == "inspect order"
+
+    for batch_size <- [1, 2, length(events)] do
+      {emitted, state} =
+        events
+        |> Enum.chunk_every(batch_size)
+        |> Enum.flat_map_reduce(nil, fn batch, state ->
+          typed = BeamWeaver.OpenAI.Streaming.Messages.typed_events(batch, provider: :subq)
+          Streaming.hold_completion(typed, batch, state, :subq)
+        end)
+
+      refute Enum.any?(emitted, &match?(%{event: %Events.Done{}}, &1))
+
+      assert {:ok, [%{event: %Events.Message{message: message}}, %{event: %Events.Done{usage: ^usage}}]} =
+               Streaming.finish_completion_events(state, :subq, &BeamWeaver.SubQ.ChatModel.decode_response(&1, []))
+
+      assert message.response_metadata.raw_provider_response == expected
+      assert [%ToolCall{id: "call-1", args: %{"id" => 42}}] = message.tool_calls
+    end
+  end
+
+  test "OpenAI preserves its opaque reasoning field when later chunks replace it" do
+    events =
+      for value <- [%{"summary" => "first"}, "last"],
+          do: %{"data" => %{"choices" => [%{"delta" => %{"reasoning" => value}}]}}
+
+    assert %{"choices" => [%{"message" => %{"reasoning" => "last"}}]} = Streaming.chat_completion(events, :openai)
+  end
+
   defp config do
     %{
       provider: :test_provider,

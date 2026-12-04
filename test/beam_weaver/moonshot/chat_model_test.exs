@@ -41,87 +41,10 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
     assert model.count_tokens_endpoint == "https://proxy.test/v1/tokenizers/estimate-token-count"
   end
 
-  test "request body supports K2.6 thinking, partial mode, cache key, and safety identifier" do
-    assert {:ok, body} =
-             ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
-               [
-                 Message.user("answer as JSON"),
-                 Message.assistant("prefix",
-                   metadata: %{partial: true, reasoning_content: "plan"}
-                 )
-               ],
-               thinking: %{type: :enabled, keep: :all},
-               prompt_cache_key: "session-1",
-               safety_identifier: "user-123",
-               max_tokens: 128
-             )
-
-    assert body["model"] == "kimi-k2.6"
-    assert body["thinking"] == %{"type" => "enabled", "keep" => "all"}
-    assert body["prompt_cache_key"] == "session-1"
-    assert body["safety_identifier"] == "user-123"
-    assert body["max_completion_tokens"] == 128
-
-    assert List.last(body["messages"]) == %{
-             "role" => "assistant",
-             "content" => "prefix",
-             "partial" => true,
-             "reasoning_content" => "plan"
-           }
-  end
-
-  # Kimi K2.6 ignores a json_schema response format and answers in
-  # prose, so a schema goes out as JSON mode with the schema in the prompt.
-  test "K2 thinking-toggle models send a response schema as JSON mode with the schema in the prompt" do
-    schema = %{type: :object, properties: %{answer: %{type: :string}}, required: [:answer]}
-
-    for model <- ["kimi-k2.6"] do
-      assert {:ok, body} =
-               ChatModel.request_body(
-                 ChatModel.new(model: model),
-                 [Message.system("Be brief."), Message.user("answer as JSON")],
-                 response_format: %{name: "Answer", schema: schema}
-               )
-
-      assert body["response_format"] == %{"type" => "json_object"}
-
-      assert [
-               %{"role" => "system", "content" => "Be brief."},
-               %{"role" => "system", "content" => instruction},
-               %{"role" => "user", "content" => "answer as JSON"}
-             ] = body["messages"]
-
-      assert instruction =~ "Schema name: Answer"
-      assert instruction =~ ~s("answer")
-    end
-
-    assert {:ok, wire_body} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [Message.user("answer")],
-               response_format: %{
-                 "type" => "json_schema",
-                 "json_schema" => %{"name" => "Answer", "schema" => %{"type" => "object"}, "strict" => true}
-               }
-             )
-
-    assert wire_body["response_format"] == %{"type" => "json_object"}
-
-    for model <- ["kimi-k3", "kimi-k2.7-code"] do
-      assert {:ok, body} =
-               ChatModel.request_body(ChatModel.new(model: model), [Message.user("answer as JSON")],
-                 response_format: %{name: "Answer", schema: schema}
-               )
-
-      assert body["response_format"]["type"] == "json_schema"
-      assert body["response_format"]["json_schema"]["name"] == "Answer"
-      assert [%{"role" => "user"}] = body["messages"]
-    end
-  end
-
   test "request body encodes image and video input and rejects ordinary remote media URLs" do
     assert {:ok, body} =
              ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
+               ChatModel.new(model: "kimi-k3.1-pro"),
                [
                  Message.user([
                    ContentBlock.text("inspect"),
@@ -144,7 +67,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
     assert {:error, error} =
              ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
+               ChatModel.new(model: "kimi-k3.1-pro"),
                [Message.user([ContentBlock.image(%{url: "https://example.test/image.png"})])]
              )
 
@@ -154,7 +77,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
   test "request body rejects audio and file blocks instead of forwarding malformed parts" do
     assert {:error, audio_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [
+             ChatModel.request_body(ChatModel.new(model: "kimi-k3.1-pro"), [
                Message.user([ContentBlock.audio(%{data: "audio-bytes", mime_type: "audio/wav"})])
              ])
 
@@ -162,7 +85,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
     assert audio_error.details.feature == :audio_input
 
     assert {:error, file_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [
+             ChatModel.request_body(ChatModel.new(model: "kimi-k3.1-pro"), [
                Message.user([%{type: :file, file_id: "file_123"}])
              ])
 
@@ -178,7 +101,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
       reply = Message.new!(:assistant, [ContentBlock.text("Answer"), block])
 
       assert {:error, %Error{type: :unsupported_feature} = error} =
-               ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [
+               ChatModel.request_body(ChatModel.new(model: "kimi-k3.1-pro"), [
                  Message.user("question"),
                  reply,
                  Message.user("follow-up")
@@ -186,102 +109,6 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
       assert error.details.feature == block.type
     end
-  end
-
-  test "K2.6 fixed sampling params and partial JSON mode fail before transport" do
-    assert {:error, temp_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [Message.user("hi")], temperature: 0.2)
-
-    assert temp_error.type == :unsupported_model_param
-    assert temp_error.details.param == :temperature
-
-    assert {:ok, body} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [Message.user("hi")],
-               thinking: %{type: :disabled},
-               temperature: 0.6,
-               top_p: 0.95,
-               n: 1,
-               presence_penalty: 0,
-               frequency_penalty: 0
-             )
-
-    assert body["thinking"] == %{"type" => "disabled"}
-    assert body["temperature"] == 0.6
-
-    # Kimi K2 takes a forced tool choice only with thinking disabled.
-    lookup =
-      Tool.from_function!(
-        name: "lookup",
-        description: "Look up",
-        input_schema: %{type: :object, properties: %{}},
-        handler: fn _args, _opts -> "ok" end
-      )
-
-    assert {:error, required_tool_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [Message.user("hi")],
-               tools: [lookup],
-               tool_choice: :required
-             )
-
-    assert required_tool_error.type == :unsupported_model_param
-    assert required_tool_error.details.param == :tool_choice
-
-    assert {:ok, %{"tool_choice" => "required"}} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [Message.user("hi")],
-               thinking: %{type: :disabled},
-               tools: [lookup],
-               tool_choice: :required
-             )
-
-    assert {:error, partial_error} =
-             ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
-               [Message.assistant("{", metadata: %{partial: true})],
-               response_format: %{type: "json_object"}
-             )
-
-    assert partial_error.type == :invalid_request
-  end
-
-  test "K2.7 Code supports only enabled thinking and automatic tool choice" do
-    assert {:ok, body} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.7-code"), [Message.user("hi")],
-               temperature: 1.0,
-               top_p: 0.95,
-               n: 1,
-               presence_penalty: 0,
-               frequency_penalty: 0
-             )
-
-    assert body["model"] == "kimi-k2.7-code"
-
-    assert {:error, thinking_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.7-code"), [Message.user("hi")],
-               thinking: %{type: :disabled}
-             )
-
-    assert thinking_error.type == :unsupported_model_param
-    assert thinking_error.details.model == "kimi-k2.7-code"
-    assert thinking_error.details.param == :thinking
-    assert thinking_error.details.supported == [%{"type" => "enabled"}]
-
-    assert {:error, tool_choice_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.7-code-highspeed"), [Message.user("hi")],
-               tool_choice: %{type: "function", function: %{name: "lookup_weather"}}
-             )
-
-    assert tool_choice_error.type == :unsupported_model_param
-    assert tool_choice_error.details.model == "kimi-k2.7-code-highspeed"
-    assert tool_choice_error.details.param == :tool_choice
-    assert tool_choice_error.details.supported == ["auto", "none"]
-
-    assert {:error, temp_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.7-code"), [Message.user("hi")], temperature: 0.6)
-
-    assert temp_error.type == :unsupported_model_param
-    assert temp_error.details.model == "kimi-k2.7-code"
-    assert temp_error.details.param == :temperature
-    assert temp_error.details.supported == 1.0
   end
 
   test "K3 uses reasoning_effort, fixed sampling, and required tool choice" do
@@ -398,15 +225,6 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
     refute Map.has_key?(List.last(body["messages"]), "content")
     assert get_in(tool, ["function", "name"]) == "calculate"
 
-    assert {:error, model_error} =
-             ChatModel.request_body(ChatModel.new(model: "kimi-k2.6"), [
-               Message.user("calculate 23 * 47"),
-               dynamic_message
-             ])
-
-    assert model_error.type == :unsupported_feature
-    assert model_error.details.feature == :dynamic_tool_loading
-
     invalid_message =
       Message.system("content is forbidden",
         metadata: %{moonshot_dynamic_tools: [tool]}
@@ -442,10 +260,9 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
     assert {:ok, body} =
              ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
+               ChatModel.new(model: "kimi-k3.1-pro"),
                [Message.user("search")],
-               tools: [beam_weaver_tool, function_tool, Tools.web_search()],
-               thinking: %{type: :disabled},
+               tools: [beam_weaver_tool, function_tool],
                tool_choice: :auto
              )
 
@@ -461,15 +278,14 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
                  }
                }
              },
-             ^function_tool,
-             %{"type" => "builtin_function"}
+             ^function_tool
            ] = body["tools"]
 
     assert body["tool_choice"] == "auto"
 
     assert {:error, error} =
              ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
+               ChatModel.new(model: "kimi-k3.1-pro"),
                [Message.user("search")],
                tools: [Tools.web_search()]
              )
@@ -499,7 +315,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
   test "deprecated OpenAI function params are rejected" do
     assert {:error, error} =
              ChatModel.request_body(
-               ChatModel.new(model: "kimi-k2.6"),
+               ChatModel.new(model: "kimi-k3.1-pro"),
                [Message.user("hi")],
                functions: []
              )
@@ -511,7 +327,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
   test "Chat Completions response preserves content, reasoning, tools, provider metadata, and cached tokens" do
     response = %{
       "id" => "chatcmpl_kimi",
-      "model" => "kimi-k2.6",
+      "model" => "kimi-k3.1-pro",
       "choices" => [
         %{
           "message" => %{
@@ -598,7 +414,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
   test "invokes Moonshot Chat Completions through fake transport" do
     model =
       ChatModel.new(
-        model: "kimi-k2.6",
+        model: "kimi-k3.1-pro",
         api_key: "moonshot-secret",
         transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
         transport_opts: [
@@ -607,14 +423,14 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
             method: :post,
             path: "/v1/chat/completions",
             json: %{
-              "model" => "kimi-k2.6",
+              "model" => "kimi-k3.1-pro",
               "messages" => [%{"role" => "user", "content" => "ping"}],
               "stream" => false
             }
           },
           body: %{
             "id" => "chatcmpl_kimi",
-            "model" => "kimi-k2.6",
+            "model" => "kimi-k3.1-pro",
             "choices" => [
               %{
                 "message" => %{"role" => "assistant", "content" => "pong"},
@@ -638,22 +454,22 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
   test "stream_response reconstructs reasoning, text, tool calls, and usage" do
     body = """
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{"reasoning_content":"plan "},"finish_reason":null}]}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{"reasoning_content":"plan "},"finish_reason":null}]}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{"content":"po"},"finish_reason":null}]}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{"content":"po"},"finish_reason":null}]}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{"content":"ng","tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup_weather","arguments":"{}"}}]},"finish_reason":null}]}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{"content":"ng","tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup_weather","arguments":"{}"}}]},"finish_reason":null}]}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"cached_tokens":1}}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"cached_tokens":1}}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"cached_tokens":1}}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"cached_tokens":1}}
 
     data: [DONE]
     """
 
     model =
       ChatModel.new(
-        model: "kimi-k2.6",
+        model: "kimi-k3.1-pro",
         api_key: "moonshot-secret",
         transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
         transport_opts: [
@@ -661,7 +477,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
             method: :post,
             path: "/v1/chat/completions",
             json: %{
-              "model" => "kimi-k2.6",
+              "model" => "kimi-k3.1-pro",
               "messages" => [%{"role" => "user", "content" => "stream"}],
               "stream" => true,
               "stream_options" => %{"include_usage" => true}
@@ -763,18 +579,18 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
 
   test "stream_events returns envelopes tagged with Moonshot invocation metadata" do
     body = """
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{"reasoning_content":"think"},"finish_reason":null}]}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{"reasoning_content":"think"},"finish_reason":null}]}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}
 
-    data: {"id":"chatcmpl_kimi","model":"kimi-k2.6","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
+    data: {"id":"chatcmpl_kimi","model":"kimi-k3.1-pro","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}
 
     data: [DONE]
     """
 
     model =
       ChatModel.new(
-        model: "kimi-k2.6",
+        model: "kimi-k3.1-pro",
         api_key: "moonshot-secret",
         transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
         transport_opts: [
@@ -796,7 +612,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
   test "token counting uses Moonshot estimate endpoint" do
     model =
       ChatModel.new(
-        model: "kimi-k2.6",
+        model: "kimi-k3.1-pro",
         api_key: "moonshot-secret",
         transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
         transport_opts: [
@@ -804,7 +620,7 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
             method: :post,
             path: "/v1/tokenizers/estimate-token-count",
             json: %{
-              "model" => "kimi-k2.6",
+              "model" => "kimi-k3.1-pro",
               "messages" => [%{"role" => "user", "content" => "count me"}]
             }
           },

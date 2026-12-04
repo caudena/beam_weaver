@@ -126,7 +126,8 @@ defmodule BeamWeaver.Moonshot.ChatModel do
   def token_count_body(%__MODULE__{} = model, messages, opts \\ []) do
     tools = Keyword.get(opts, :tools, [])
 
-    with {:ok, moonshot_messages} <- Messages.to_chat_messages(messages),
+    with :ok <- Profiles.validate_model(Keyword.get(opts, :model, model.model)),
+         {:ok, moonshot_messages} <- Messages.to_chat_messages(messages),
          {:ok, tools} <- render_tools(tools) do
       {:ok,
        %{

@@ -25,6 +25,7 @@ defmodule BeamWeaver.Docs.APIInventory do
     "Moonshot (Kimi)" => ~w(providers/moonshot),
     "xAI" => ~w(providers/xai),
     "Z.ai" => ~w(providers/zai),
+    "SubQ" => ~w(providers/subq),
     "TypeSafe" => ~w(providers/typesafe)
   }
 

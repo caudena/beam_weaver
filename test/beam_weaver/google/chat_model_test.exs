@@ -474,21 +474,14 @@ defmodule BeamWeaver.Google.ChatModelTest do
     assert audio_part == %{"inlineData" => %{"mimeType" => "audio/wav", "data" => "AAAA"}}
   end
 
-  test "the old Gemini 2.5 IDs use replacement profiles from the announced reroute date" do
-    registry = BeamWeaver.Models.ProfileRegistry.Google
-
-    for {id, replacement} <- [{"gemini-2.5-pro", "gemini-3.8-flash"}, {"gemini-2.5-flash", "gemini-3.5-flash-lite"}] do
-      assert {:ok, old} = registry.resolve(id, ~D[2026-11-30])
-      assert old.status == :deprecated
-      assert old.extra.reroutes_on == "2026-12-01"
-      assert old.extra.recommended_replacement == replacement
-      assert old.extra.family_fallback
-
-      assert {:ok, current} = registry.resolve(id, ~D[2026-12-01])
-      assert {:ok, canonical} = registry.resolve(replacement)
-      assert current.id == id
-      assert current.extra.canonical_model == replacement
-      assert current.supported_params == canonical.supported_params
+  test "deprecated Gemini model IDs return replacement guidance" do
+    for {id, replacement} <- [
+          {"gemini-2.5-pro", "gemini-3.8-flash"},
+          {"gemini-2.5-flash", "gemini-3.5-flash-lite"},
+          {"gemini-4-argon", "gemini-4-carbon"}
+        ] do
+      assert {:error, %{type: :deprecated_model, details: %{replacement: ^replacement}}} =
+               BeamWeaver.Models.ProfileRegistry.fetch(:google, id)
     end
   end
 

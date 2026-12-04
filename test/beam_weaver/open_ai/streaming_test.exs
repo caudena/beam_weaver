@@ -924,7 +924,7 @@ defmodule BeamWeaver.OpenAI.StreamingTest do
   test "falls back to completed response output for terminal image items" do
     body = """
     event: response.completed
-    data: {"type":"response.completed","response":{"id":"resp_img","model":"gpt-4.1","output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"base64-image","output_format":"jpeg","revised_prompt":"green word"}]}}
+    data: {"type":"response.completed","response":{"id":"resp_img","model":"gpt-5.4-mini","output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"base64-image","output_format":"jpeg","revised_prompt":"green word"}]}}
     """
 
     assert [

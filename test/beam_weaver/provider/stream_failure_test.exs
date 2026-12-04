@@ -31,12 +31,12 @@ defmodule BeamWeaver.Provider.StreamFailureTest do
   # APIs and Gemini with an `error` object. Each case breaks off after the
   # start of the answer.
   for {model, opts, format, status} <- [
-        {"openai:gpt-4.1", [], :responses, 500},
-        {"openai:gpt-4.1", [api: :chat_completions], :chat_completions, 500},
+        {"openai:gpt-5.4-mini", [], :responses, 500},
+        {"openai:gpt-5.4-mini", [api: :chat_completions], :chat_completions, 500},
         {"xai:grok-4.3", [], :responses, 500},
         {"xai:grok-4.3", [api: :chat_completions], :chat_completions, 500},
-        {"google:gemini-2.5-flash", [], :gemini, 503},
-        {"moonshot:kimi-k2.6", [], :chat_completions, 500},
+        {"google:gemini-3.8-flash", [], :gemini, 503},
+        {"moonshot:kimi-k3.1-pro", [], :chat_completions, 500},
         {"zai:glm-5.2", [], :chat_completions, 500},
         {"deepseek:deepseek-v4-flash", [], :chat_completions, 500}
       ] do
@@ -79,7 +79,7 @@ defmodule BeamWeaver.Provider.StreamFailureTest do
   # OpenAI's and xAI's Responses APIs end a response that fails while it is
   # generated with a `response.failed` event, and one cut short (by
   # `max_output_tokens`, say) with `response.incomplete`.
-  for {model, client} <- [{"openai:gpt-4.1", BeamWeaver.OpenAI.Client}, {"xai:grok-4.3", BeamWeaver.XAI.Client}] do
+  for {model, client} <- [{"openai:gpt-5.4-mini", BeamWeaver.OpenAI.Client}, {"xai:grok-4.3", BeamWeaver.XAI.Client}] do
     describe "#{model} Responses API" do
       setup do
         failed = [api_key: "k", transport: SSE, transport_opts: [body: responses(:failed)]]
@@ -148,7 +148,7 @@ defmodule BeamWeaver.Provider.StreamFailureTest do
 
   test "a wrapped model's typed stream ends with the error, not a custom event and Done" do
     {:ok, model} =
-      BeamWeaver.Models.init_chat_model("openai:gpt-4.1",
+      BeamWeaver.Models.init_chat_model("openai:gpt-5.4-mini",
         api: :chat_completions,
         api_key: "k",
         transport: SSE,
@@ -269,7 +269,7 @@ defmodule BeamWeaver.Provider.StreamFailureTest do
   end
 
   defp chat_completions_model(body) do
-    BeamWeaver.Models.init_chat_model!("openai:gpt-4.1",
+    BeamWeaver.Models.init_chat_model!("openai:gpt-5.4-mini",
       api: :chat_completions,
       api_key: "k",
       transport: SSE,
@@ -303,7 +303,7 @@ defmodule BeamWeaver.Provider.StreamFailureTest do
     response = %{
       "id" => "resp_1",
       "object" => "response",
-      "model" => "gpt-4.1",
+      "model" => "gpt-5.4-mini",
       "status" => "in_progress",
       "output" => [],
       "usage" => %{"input_tokens" => 9, "output_tokens" => 3, "total_tokens" => 12}

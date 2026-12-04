@@ -103,7 +103,7 @@ defmodule BeamWeaver.Agent.PromptCachingTest do
 
     assert_cache_opts(middleware, BeamWeaver.XAI.ChatModel.new(model: "grok-4.3"), [:prompt_cache_key, :x_grok_conv_id])
     assert_cache_opts(middleware, BeamWeaver.XAI.ChatCompletionsModel.new(model: "grok-4.3"), [:x_grok_conv_id])
-    assert_cache_opts(middleware, BeamWeaver.Moonshot.ChatModel.new(model: "kimi-k2.6"), [:prompt_cache_key])
+    assert_cache_opts(middleware, BeamWeaver.Moonshot.ChatModel.new(model: "kimi-k3.1-pro"), [:prompt_cache_key])
 
     fake_request = ModelRequest.new(model: %FakeChatModel{}, system_prompt: "static", model_opts: [temperature: 0.2])
 

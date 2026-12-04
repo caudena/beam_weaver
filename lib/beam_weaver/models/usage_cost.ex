@@ -17,11 +17,20 @@ defmodule BeamWeaver.Models.UsageCost do
   The equivalent `higher_context_*` profile fields are also supported, including
   input/output multipliers. Thresholds are exclusive unless the profile sets
   `higher_context_threshold_inclusive: true` (xAI).
+
+  For direct Anthropic Messages, native usage and normalized message usage
+  are both accepted. Token estimates use the delivered speed and service tier.
+  Supply `:inference_geo` when US-only routing was requested or set by the
+  workspace. A response's serving location alone does not establish that charge.
   """
 
   alias BeamWeaver.Models.Profile
+  alias BeamWeaver.Anthropic.Messages, as: AnthropicMessages
 
   @million 1_000_000
+  @token_rate_fields ~w(input_price_per_mtok cached_input_price_per_mtok output_price_per_mtok
+                        cache_write_5m_price_per_mtok cache_write_1h_price_per_mtok
+                        cache_write_30m_price_per_mtok cache_write_12h_price_per_mtok)a
   @cache_write_dimensions [
     :cache_write_5m_tokens,
     :cache_write_1h_tokens,
@@ -34,10 +43,11 @@ defmodule BeamWeaver.Models.UsageCost do
                         )
 
   # Raw provider usage arrives as JSON; known keys are mapped to atoms once.
-  @usage_keys ~w(input_tokens prompt_tokens output_tokens completion_tokens
+  @usage_keys ~w(input_tokens prompt_tokens output_tokens completion_tokens total_tokens
                  prompt_cache_hit_tokens cache_hit_tokens cached_tokens
                  prompt_cache_miss_tokens cache_miss_tokens uncached_input_tokens
-                 cache_write_tokens cache_creation_tokens cache_creation_input_tokens
+                 cache_write_tokens cache_creation_tokens cache_creation_input_tokens cache_read_input_tokens
+                 service_tier speed iterations
                  cache_write_5m_tokens ephemeral_5m_input_tokens cache_write_1h_tokens
                  ephemeral_1h_input_tokens cache_write_30m_tokens input_token_details
                  prompt_tokens_details input_tokens_details cache_read cache_miss uncached
@@ -50,7 +60,7 @@ defmodule BeamWeaver.Models.UsageCost do
 
   def calculate(profile, usage, opts) when is_map(usage) and is_list(opts) do
     at = Keyword.get(opts, :at)
-    usage = atomize_usage(usage)
+    usage = normalize_usage(profile, atomize_usage(usage))
 
     pricing =
       profile
@@ -58,6 +68,7 @@ defmodule BeamWeaver.Models.UsageCost do
       |> historical_pricing(at)
       |> scheduled_pricing(at)
       |> long_context_pricing(usage)
+      |> anthropic_token_rates(profile, usage, opts)
 
     input_price = number(pricing, :input_price_per_mtok)
     output_price = number(pricing, :output_price_per_mtok)
@@ -97,8 +108,45 @@ defmodule BeamWeaver.Models.UsageCost do
 
   def calculate(_profile, _usage, _opts), do: nil
 
+  # Native Messages input_tokens excludes cache reads and creations. Normalized
+  # BeamWeaver input_tokens already includes them. Use the same decoder as invoke.
+  defp normalize_usage(%{provider: :anthropic}, usage)
+       when is_map_key(usage, :cache_read_input_tokens) or is_map_key(usage, :cache_creation_input_tokens) or
+              is_map_key(usage, :cache_creation) or
+              (is_map_key(usage, :iterations) and not is_map_key(usage, :total_tokens)),
+       do: AnthropicMessages.usage_metadata(usage)
+
+  defp normalize_usage(_profile, usage), do: usage
+
+  defp anthropic_token_rates(pricing, %{provider: :anthropic}, usage, opts) do
+    processing =
+      cond do
+        usage[:service_tier] in ["batch", :batch] -> 0.5
+        usage[:speed] in ["fast", :fast] -> pricing[:fast_mode_price_multiplier] || 1
+        true -> 1
+      end
+
+    # The response reports where inference ran. Only a US routing constraint
+    # (including a workspace default) incurs the US-only premium.
+    geo = if opts[:inference_geo] in ["us", :us], do: pricing[:inference_geo_us_multiplier] || 1, else: 1
+    multiplier = processing * geo
+
+    if multiplier == 1,
+      do: pricing,
+      else:
+        Map.new(pricing, fn
+          {dimension, rate} when dimension in @token_rate_fields and is_number(rate) -> {dimension, rate * multiplier}
+          entry -> entry
+        end)
+  end
+
+  defp anthropic_token_rates(pricing, _profile, _usage, _opts), do: pricing
+
   @doc """
   Calculates an integer USD-micro estimate from a closed, integer pricing map.
+
+  Pass normalized token counts, such as a reply's `usage_metadata`, and the
+  effective rates for its processing tier and routing.
 
   Unlike `calculate/3`, this API never uses floating point rates. Each pricing
   dimension supplies a positive `unit_size` and non-negative
@@ -317,20 +365,7 @@ defmodule BeamWeaver.Models.UsageCost do
     end
   end
 
-  defp merge_rates(pricing, rates) do
-    Map.merge(
-      pricing,
-      Map.take(rates, [
-        :input_price_per_mtok,
-        :cached_input_price_per_mtok,
-        :output_price_per_mtok,
-        :cache_write_5m_price_per_mtok,
-        :cache_write_1h_price_per_mtok,
-        :cache_write_30m_price_per_mtok,
-        :cache_write_12h_price_per_mtok
-      ])
-    )
-  end
+  defp merge_rates(pricing, rates), do: Map.merge(pricing, Map.take(rates, @token_rate_fields))
 
   defp peak?(schedule, at) do
     utc = at |> DateTime.to_unix(:second) |> DateTime.from_unix!(:second)

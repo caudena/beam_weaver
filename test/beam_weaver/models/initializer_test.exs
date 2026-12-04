@@ -33,6 +33,36 @@ defmodule BeamWeaver.Models.InitializerTest do
 
   defp fixture_model!(id, opts), do: fixture_model(id, opts) |> BeamWeaver.Policy.bang()
 
+  test "deprecated built-ins are absent from discovery and cannot be selected with a profile or per-call override" do
+    catalog = Models.ProfileRegistry.all()
+    refute Enum.any?(catalog, &(&1.status in [:deprecated, :retired]))
+    ids = MapSet.new(catalog, &{&1.provider, &1.id})
+
+    for {provider, current, removed} <- [
+          {:anthropic, "claude-opus-5-5",
+           ~w(claude-opus-4-5 claude-opus-4-5-20251101 claude-sonnet-4-5 claude-sonnet-4-5-20250929)},
+          {:google, "gemini-4-carbon", ~w(gemini-2.5-flash gemini-2.5-pro gemini-3.1-flash-lite gemini-4-argon)},
+          {:moonshot, "kimi-k3.1-pro", ~w(kimi-k2.6 kimi-k2.7-code kimi-k2.7-code-highspeed)},
+          {:openai, "gpt-6.2-sol", ~w(gpt-4.1 gpt-5 gpt-5-mini gpt-5-nano gpt-5.4-nano)}
+        ] do
+      model = Models.init_chat_model!("#{provider}:#{current}", api_key: nil)
+
+      for id <- removed do
+        refute MapSet.member?(ids, {provider, id})
+
+        assert {:error, %{type: :deprecated_model, details: %{replacement: replacement}}} =
+                 Models.init_chat_model("#{provider}:#{id}")
+
+        assert MapSet.member?(ids, {provider, replacement})
+
+        assert {:error, %{type: :deprecated_model}} =
+                 Models.init_chat_model("#{provider}:#{id}", profile: model.profile)
+
+        assert {:error, %{type: :deprecated_model}} = ChatModel.invoke(model, "hello", model: id)
+      end
+    end
+  end
+
   test "provider families require explicit prefixes and preserve arbitrary model IDs" do
     for {provider, id, module} <- [
           {"google", "gemini-fixture", BeamWeaver.Google.ChatModel},

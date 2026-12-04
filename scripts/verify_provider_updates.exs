@@ -1,8 +1,8 @@
 # Real provider verification. No credentials or continuation-token values are logged.
 # mix run scripts/verify_provider_updates.exs --case smoke --output _build/provider_live/run
 # mix run scripts/verify_provider_updates.exs --case continuation --output _build/provider_live/run
-# Other cases: argon, schema, deepseek-errors. Use a fresh output directory for each run.
-# `continuation` deliberately requests enough output to cross Argon's 64K hop boundary.
+# Other cases: carbon, schema, deepseek-errors. Use a fresh output directory for each run.
+# `continuation` deliberately requests enough output to cross Carbon's 64K hop boundary.
 Code.require_file("docs/credentials.exs", __DIR__)
 
 defmodule BeamWeaver.LiveProviderVerification.Transport do
@@ -146,7 +146,7 @@ defmodule BeamWeaver.LiveProviderVerification do
 
     case Keyword.fetch!(opts, :case) do
       "smoke" -> smoke(output)
-      "argon" -> smoke(output, "argon")
+      "carbon" -> smoke(output, "carbon")
       "schema" -> schema(output)
       "deepseek-errors" -> deepseek_errors(output)
       "continuation" -> continuation(output)
@@ -189,7 +189,7 @@ defmodule BeamWeaver.LiveProviderVerification do
            %{title: result["title"], content_bytes: byte_size(result["content"])}
          end
        end},
-      {"argon_invoke",
+      {"carbon_invoke",
        fn recorder ->
          model = google(recorder, max_output_tokens: 1_024, thinking_level: :low)
 
@@ -199,7 +199,7 @@ defmodule BeamWeaver.LiveProviderVerification do
            summarize(reply)
          end
        end},
-      {"argon_stream",
+      {"carbon_stream",
        fn recorder ->
          model = google(recorder, max_output_tokens: 2_048, thinking_level: :low)
 
@@ -208,11 +208,11 @@ defmodule BeamWeaver.LiveProviderVerification do
                   model,
                   "Write exactly 30 numbered lines, each explaining a different useful Elixir feature in one short sentence. Start with 1. and finish with 30."
                 ) do
-           result = collect(stream, output, "argon_stream")
+           result = collect(stream, output, "carbon_stream")
            true = result.token_events > 0 and result.message_events == 1 and result.done_events == 1
            true = result.stream_matches_message
            true = result.usage.initial_input_tokens == result.usage.input_tokens
-           true = String.contains?(File.read!(Path.join(output, "argon_stream.txt")), "30.")
+           true = String.contains?(File.read!(Path.join(output, "carbon_stream.txt")), "30.")
            result
          end
        end}
@@ -242,14 +242,14 @@ defmodule BeamWeaver.LiveProviderVerification do
     to discuss response size or offer batching. Begin the exercises directly.
     """
 
-    File.write!(Path.join(output, "argon_continuation_prompt.txt"), prompt)
+    File.write!(Path.join(output, "carbon_continuation_prompt.txt"), prompt)
 
     result =
-      run(output, "argon_continuation", fn recorder ->
+      run(output, "carbon_continuation", fn recorder ->
         model = google(recorder, max_output_tokens: @continuation_budget, thinking_level: :low)
 
         with {:ok, stream} <- ChatModel.stream_typed_events(model, prompt) do
-          result = collect(stream, output, "argon_continuation")
+          result = collect(stream, output, "carbon_continuation")
           events = Agent.get(recorder, &Enum.reverse(&1.events))
           requests = Enum.filter(events, &(&1.event == "http_request"))
           continuations = Enum.filter(events, &(&1.event == "provider_chunk" and &1.finish_reason == "CONTINUATION"))
@@ -281,8 +281,8 @@ defmodule BeamWeaver.LiveProviderVerification do
 
     results =
       for {name, opts} <- [
-            {"argon_portable_schema", [response_format: schema]},
-            {"argon_native_schema",
+            {"carbon_portable_schema", [response_format: schema]},
+            {"carbon_native_schema",
              [response_format_config: %{"text" => %{"mimeType" => "APPLICATION_JSON", "schema" => schema}}]}
           ] do
         run(output, name, fn recorder ->
@@ -333,7 +333,7 @@ defmodule BeamWeaver.LiveProviderVerification do
   defp google(recorder, opts),
     do:
       BeamWeaver.Models.init_chat_model!(
-        "google:gemini-4-argon",
+        "google:gemini-4-carbon",
         [transport: Transport, transport_opts: [recorder: recorder], timeout: 1_200_000] ++ opts
       )
 

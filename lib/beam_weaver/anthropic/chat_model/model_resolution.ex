@@ -11,7 +11,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.ModelResolution do
 
     cond do
       requested_model == current_model ->
-        {:ok, model}
+        with :ok <- ProfileRegistry.Anthropic.validate_model(current_model), do: {:ok, model}
 
       not is_binary(requested_model) ->
         {:error,

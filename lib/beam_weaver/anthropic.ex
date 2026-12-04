@@ -22,6 +22,7 @@ defmodule BeamWeaver.Anthropic do
 
   The API key and `base_url` (the API root, `"https://api.anthropic.com"` by
   default) come from `config :beam_weaver, :anthropic` unless given.
+  Pass `api_key: :cyber` to select the group's `cyber_api_key` for this model.
   """
   @spec chat_model(keyword()) :: ChatModel.t()
   def chat_model(opts \\ []) do

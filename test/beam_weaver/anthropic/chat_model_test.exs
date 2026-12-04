@@ -235,7 +235,7 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
   test "user profile attribution and inferred betas are sent as headers, not body fields" do
     model =
       ChatModel.new(
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-4-6",
         api_key: "anthropic-secret",
         transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
         transport_opts: [
@@ -244,7 +244,7 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
             "id" => "msg_fake",
             "type" => "message",
             "role" => "assistant",
-            "model" => "claude-sonnet-4-5",
+            "model" => "claude-sonnet-4-6",
             "content" => [%{"type" => "text", "text" => "ok"}],
             "usage" => %{"input_tokens" => 1, "output_tokens" => 1}
           }
@@ -1290,7 +1290,7 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
 
     assert {:ok, _body} =
              ChatModel.request_body(
-               ChatModel.new(model: "claude-sonnet-4-5"),
+               ChatModel.new(model: "claude-sonnet-4-6"),
                [Message.user("Complete this"), Message.assistant("Answer:")]
              )
   end

@@ -72,7 +72,7 @@ defmodule BeamWeaver.Anthropic.Client do
     struct(__MODULE__,
       endpoint: Keyword.get(opts, :endpoint, endpoint(base_url, "v1/messages")),
       count_tokens_endpoint: Keyword.get(opts, :count_tokens_endpoint, endpoint(base_url, "v1/messages/count_tokens")),
-      api_key: Config.option(opts, :api_key, [:anthropic, :api_key]),
+      api_key: resolve_api_key(Config.option(opts, :api_key, [:anthropic, :api_key])),
       anthropic_version: Keyword.get(opts, :anthropic_version, @default_anthropic_version),
       betas: List.wrap(Keyword.get(opts, :betas, [])),
       user_profile_id: Keyword.get(opts, :user_profile_id),
@@ -177,7 +177,7 @@ defmodule BeamWeaver.Anthropic.Client do
     %HTTPClient{
       provider: :anthropic,
       endpoint: Keyword.get(opts, :endpoint, client.endpoint),
-      api_key: Keyword.get(opts, :api_key, client.api_key),
+      api_key: resolve_api_key(Keyword.get(opts, :api_key, client.api_key)),
       auth_header: "x-api-key",
       default_headers: headers(client, opts),
       transport: Keyword.get(opts, :transport, client.transport),
@@ -185,6 +185,10 @@ defmodule BeamWeaver.Anthropic.Client do
       timeout: Keyword.get(opts, :timeout, client.timeout)
     }
   end
+
+  @doc false
+  def resolve_api_key(:cyber), do: Config.get([:anthropic, :cyber_api_key])
+  def resolve_api_key(api_key), do: api_key
 
   defp headers(%__MODULE__{} = client, opts) do
     betas = Keyword.get(opts, :betas, client.betas) |> List.wrap() |> Enum.reject(&is_nil/1)

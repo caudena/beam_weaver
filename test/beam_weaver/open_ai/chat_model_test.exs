@@ -689,13 +689,11 @@ defmodule BeamWeaver.OpenAI.ChatModelTest do
     assert allowed["temperature"] == 0.5
     assert allowed["reasoning"] == %{"effort" => "none"}
 
-    assert {:ok, deprecated_chat} =
+    assert {:error, %{type: :deprecated_model}} =
              ChatModel.request_body(
                %ChatModel{model: "gpt-5-chat", temperature: 0.7},
                [Message.user("hello")]
              )
-
-    refute Map.has_key?(deprecated_chat, "temperature")
   end
 
   test "GPT-5.6 request builder passes max effort, pro mode, and persisted reasoning context" do
@@ -746,6 +744,71 @@ defmodule BeamWeaver.OpenAI.ChatModelTest do
     assert body["model"] == "gpt-6-cyber"
     assert body["access_programs"] == %{"cyber" => "daybreak_red"}
     assert body["safety_identifier"] == "test-user"
+  end
+
+  test "deprecated Daybreak models are absent from the catalog and rejected before dispatch" do
+    catalog = Enum.map(Models.ProfileRegistry.profiles(:openai), & &1.id)
+
+    for id <- ~w(gpt-daybreak-blue-latest gpt-daybreak-red-latest gpt-5.5-cyber-preview) do
+      refute id in catalog
+      assert {:error, %{type: :deprecated_model}} = Models.ProfileRegistry.fetch(:openai, id)
+
+      for api <- [:responses, :chat_completions] do
+        assert {:error, %{type: :deprecated_model}} = Models.init_chat_model("openai:" <> id, api: api)
+        model = Models.init_chat_model!("openai:gpt-6.2-sol", api: api)
+
+        for opts <- [[model: id], [extra_body: %{"model" => id}]] do
+          assert {:error, %{type: :deprecated_model}} = CoreChatModel.invoke(model, "Hello", opts)
+        end
+      end
+    end
+  end
+
+  test "supported named Daybreak models pass the selected program on Responses" do
+    for {program, ids} <- [
+          daybreak_blue: ~w(gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna gpt-6-sol gpt-6-luna gpt-6-astra gpt-6.1-sol
+        gpt-6.1-terra gpt-6.2-astra gpt-6.2-sol),
+          daybreak_red: ~w(gpt-5.6-cyber gpt-6-cyber)
+        ],
+        id <- ids do
+      model = Models.init_chat_model!("openai:" <> id)
+      assert model.profile.extra.access_program == program
+      assert {:ok, body} = ChatModel.request_body(model, [Message.user("Hello")], access_programs: %{cyber: program})
+      assert body["access_programs"] == %{"cyber" => Atom.to_string(program)}
+      assert body["model"] == id
+    end
+  end
+
+  test "Chat Completions rejects an explicit access program instead of silently omitting it" do
+    model = Models.init_chat_model!("openai:gpt-5.6-sol", api: :chat_completions)
+
+    for opts <- [[access_programs: %{cyber: :standard}], [extra_body: %{"access_programs" => %{}}]] do
+      assert {:error, %{type: :unsupported_model_param, details: %{alternative_api: :responses}}} =
+               CoreChatModel.invoke(model, "Hello", opts)
+    end
+  end
+
+  test "Daybreak replies preserve the served model and effective program for cost reconciliation" do
+    model =
+      Models.init_chat_model!("openai:gpt-6-cyber",
+        api_key: "test",
+        transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport
+      )
+
+    result = %{
+      "id" => "resp_fixture",
+      "model" => "gpt-6-cyber",
+      "status" => "completed",
+      "access_programs" => %{"cyber" => "daybreak_red"},
+      "output_text" => "OK",
+      "usage" => %{"input_tokens" => 1000, "output_tokens" => 10, "total_tokens" => 1010}
+    }
+
+    assert {:ok, reply} = CoreChatModel.invoke(model, "Hello", transport_opts: [body: result])
+    assert reply.response_metadata.model.requested_model == "gpt-6-cyber"
+    assert reply.response_metadata.access_programs == result["access_programs"]
+    assert {:ok, served} = Models.ProfileRegistry.fetch(:openai, reply.response_metadata.model.model)
+    assert_in_delta Models.UsageCost.calculate(served, reply.usage_metadata).total_cost, 0.021, 1.0e-12
   end
 
   test "reasoning-required GPT-6 models enforce Responses parameter constraints" do
@@ -951,7 +1014,7 @@ defmodule BeamWeaver.OpenAI.ChatModelTest do
 
     assert {:ok, body} =
              ChatModel.request_body(
-               %ChatModel{model: "gpt-5", verbosity: :high},
+               %ChatModel{model: "gpt-5.4-mini", verbosity: :high},
                [
                  Message.user("hello")
                ],
