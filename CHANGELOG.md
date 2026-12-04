@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4 - 2026-12-04
 
 - All Claude models use the configured Anthropic API key, including Cyber
   Verification Program models available to that workspace.
