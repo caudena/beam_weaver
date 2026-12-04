@@ -72,7 +72,7 @@ defmodule BeamWeaver.Core.ChatModelTraceMetadataTest do
       BeamWeaver.XAI.ChatCompletionsModel.new(model: "grok-4.3"),
       BeamWeaver.DeepSeek.ChatModel.new(model: "deepseek-flash"),
       BeamWeaver.DeepSeek.ResponsesModel.new(model: "deepseek-flash"),
-      BeamWeaver.Moonshot.ChatModel.new(model: "kimi-k2.6"),
+      BeamWeaver.Moonshot.ChatModel.new(model: "kimi-k3.1-pro"),
       BeamWeaver.ZAI.ChatModel.new(model: "glm-5.2")
     ]
 

@@ -28,7 +28,7 @@ defmodule BeamWeaver.Provider.InvalidToolCallReplayTest do
              for(%{"role" => "model", "parts" => parts} <- contents, part <- parts, do: part)
   end
 
-  for id <- ["moonshot:kimi-k2.6", "zai:glm-5.2"] do
+  for id <- ["moonshot:kimi-k3.1-pro", "zai:glm-5.2"] do
     test "#{id} sends it as a tool call" do
       %{"messages" => messages} = body(unquote(id))
 

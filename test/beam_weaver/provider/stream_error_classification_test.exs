@@ -144,13 +144,13 @@ defmodule BeamWeaver.Provider.StreamErrorClassificationTest do
   ]
 
   for {provider, model, opts, format, cases} <- [
-        {"OpenAI Responses", "openai:gpt-4.1", [], :responses, @openai},
-        {"OpenAI Chat Completions", "openai:gpt-4.1", [api: :chat_completions], :chat_completions, @openai},
+        {"OpenAI Responses", "openai:gpt-5.4-mini", [], :responses, @openai},
+        {"OpenAI Chat Completions", "openai:gpt-5.4-mini", [api: :chat_completions], :chat_completions, @openai},
         {"xAI Responses", "xai:grok-4.3", [], :responses, @openai},
         {"xAI Chat Completions", "xai:grok-4.3", [api: :chat_completions], :chat_completions, @openai},
         {"Anthropic", "anthropic:claude-haiku-4-5", [], :anthropic, @anthropic},
-        {"Gemini", "google:gemini-2.5-flash", [], :gemini, @gemini},
-        {"Kimi", "moonshot:kimi-k2.6", [], :chat_completions, @moonshot},
+        {"Gemini", "google:gemini-3.8-flash", [], :gemini, @gemini},
+        {"Kimi", "moonshot:kimi-k3.1-pro", [], :chat_completions, @moonshot},
         {"Z.ai", "zai:glm-5.2", [], :chat_completions, @zai},
         {"DeepSeek", "deepseek:deepseek-v4-flash", [], :chat_completions, @deepseek}
       ] do
@@ -192,11 +192,11 @@ defmodule BeamWeaver.Provider.StreamErrorClassificationTest do
     }
 
     for {name, model, format, status, body} <- [
-          {"OpenAI", "openai:gpt-4.1", :responses, 401,
+          {"OpenAI", "openai:gpt-5.4-mini", :responses, 401,
            %{"error" => %{"code" => "invalid_api_key", "message" => "Incorrect API key provided."}}},
           {"Anthropic", "anthropic:claude-haiku-4-5", :anthropic, 401,
            %{"type" => "error", "error" => %{"type" => "authentication_error", "message" => "invalid x-api-key"}}},
-          {"Gemini", "google:gemini-2.5-flash", :gemini, 400, %{"error" => @gemini_key_error}},
+          {"Gemini", "google:gemini-3.8-flash", :gemini, 400, %{"error" => @gemini_key_error}},
           {"xAI", "xai:grok-4.3", :responses, 400,
            %{
              "code" => "invalid-argument",
@@ -214,7 +214,7 @@ defmodule BeamWeaver.Provider.StreamErrorClassificationTest do
   end
 
   describe "OpenAI Responses error events" do
-    @describetag model: "openai:gpt-4.1", opts: [], format: :responses, status: 400
+    @describetag model: "openai:gpt-5.4-mini", opts: [], format: :responses, status: 400
 
     @tag error: %{"code" => "context_length_exceeded", "message" => "Your input exceeds the context window."},
          event: :nested

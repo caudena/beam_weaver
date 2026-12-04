@@ -12,6 +12,7 @@ defmodule BeamWeaver.Models.ProfileRegistry do
   alias BeamWeaver.Models.ProfileRegistry.Google
   alias BeamWeaver.Models.ProfileRegistry.Moonshot
   alias BeamWeaver.Models.ProfileRegistry.OpenAI
+  alias BeamWeaver.Models.ProfileRegistry.SubQ
   alias BeamWeaver.Models.ProfileRegistry.XAI
   alias BeamWeaver.Models.ProfileRegistry.TypeSafe
   alias BeamWeaver.Models.ProfileRegistry.ZAI
@@ -23,6 +24,7 @@ defmodule BeamWeaver.Models.ProfileRegistry do
     google: Google,
     moonshot: Moonshot,
     openai: OpenAI,
+    subq: SubQ,
     xai: XAI,
     typesafe: TypeSafe,
     zai: ZAI
@@ -46,6 +48,14 @@ defmodule BeamWeaver.Models.ProfileRegistry do
   def providers do
     BeamWeaver.Provider.Registry.providers()
   end
+
+  @doc false
+  # Profile overrides customize capabilities, but cannot reactivate a discontinued ID.
+  def validate_model(:openai, id), do: OpenAI.validate_model(id)
+  def validate_model(:anthropic, id), do: Anthropic.validate_model(id)
+  def validate_model(:moonshot, id), do: Moonshot.validate_model(id)
+  def validate_model(:google, id), do: Google.validate_model(id)
+  def validate_model(_provider, _id), do: :ok
 
   @doc """
   Returns checked-in profiles for one provider.

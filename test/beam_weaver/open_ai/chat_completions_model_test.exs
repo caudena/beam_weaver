@@ -138,7 +138,7 @@ defmodule BeamWeaver.OpenAI.ChatCompletionsModelTest do
   test "o-series Chat Completions requests coerce system role to developer" do
     assert {:ok, body} =
              ChatCompletionsModel.request_body(
-               %ChatCompletionsModel{model: "o3-mini"},
+               %ChatCompletionsModel{model: "o-series-test"},
                [
                  Message.system("system text"),
                  Message.system([%{type: :text, text: "system block"}]),
@@ -182,27 +182,25 @@ defmodule BeamWeaver.OpenAI.ChatCompletionsModelTest do
     assert allowed["temperature"] == 0.5
     assert allowed["reasoning_effort"] == "none"
 
-    assert {:ok, minimal_reasoning} =
+    assert {:ok, low_reasoning} =
              ChatCompletionsModel.request_body(
                %ChatCompletionsModel{
-                 model: "gpt-5",
-                 reasoning_effort: "minimal",
+                 model: "gpt-5.4-mini",
+                 reasoning_effort: "low",
                  max_tokens: 100
                },
                [Message.user("hello")]
              )
 
-    assert minimal_reasoning["reasoning_effort"] == "minimal"
-    assert minimal_reasoning["max_completion_tokens"] == 100
-    refute Map.has_key?(minimal_reasoning, "max_tokens")
+    assert low_reasoning["reasoning_effort"] == "low"
+    assert low_reasoning["max_completion_tokens"] == 100
+    refute Map.has_key?(low_reasoning, "max_tokens")
 
-    assert {:ok, deprecated_chat} =
+    assert {:error, %{type: :deprecated_model}} =
              ChatCompletionsModel.request_body(
                %ChatCompletionsModel{model: "gpt-5-chat", temperature: 0.7},
                [Message.user("hello")]
              )
-
-    refute Map.has_key?(deprecated_chat, "temperature")
   end
 
   test "GPT-5.6 Chat Completions function tools require reasoning effort none" do
@@ -912,11 +910,12 @@ defmodule BeamWeaver.OpenAI.ChatCompletionsModelTest do
 
   test "a request carries one output cap, under the name the model takes" do
     for {id, opts, call_opts, expected} <- [
-          {"openai:gpt-4.1", [max_completion_tokens: 64], [], %{"max_completion_tokens" => 64}},
-          {"openai:gpt-4.1", [max_tokens: 64], [], %{"max_tokens" => 64}},
-          {"openai:gpt-4.1", [max_tokens: 64, max_completion_tokens: 32], [], %{"max_completion_tokens" => 32}},
-          {"openai:gpt-4.1", [max_completion_tokens: 64], [max_tokens: 16], %{"max_tokens" => 16}},
-          {"openai:gpt-4.1", [max_tokens: 64], [max_output_tokens: 16], %{"max_completion_tokens" => 16}},
+          {"openai:compatible-chat-model", [max_completion_tokens: 64], [], %{"max_completion_tokens" => 64}},
+          {"openai:compatible-chat-model", [max_tokens: 64], [], %{"max_tokens" => 64}},
+          {"openai:compatible-chat-model", [max_tokens: 64, max_completion_tokens: 32], [],
+           %{"max_completion_tokens" => 32}},
+          {"openai:compatible-chat-model", [max_completion_tokens: 64], [max_tokens: 16], %{"max_tokens" => 16}},
+          {"openai:compatible-chat-model", [max_tokens: 64], [max_output_tokens: 16], %{"max_completion_tokens" => 16}},
           {"openai:gpt-5.4-mini", [max_tokens: 64], [], %{"max_completion_tokens" => 64}},
           {"openai:gpt-5.4-mini", [max_completion_tokens: 64], [max_tokens: 16], %{"max_completion_tokens" => 16}},
           {"xai:grok-4.6", [max_tokens: 64, max_completion_tokens: 32], [], %{"max_completion_tokens" => 32}}

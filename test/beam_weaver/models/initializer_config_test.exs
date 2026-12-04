@@ -35,6 +35,39 @@ defmodule BeamWeaver.Models.InitializerConfigTest do
     assert google.api_key == nil
   end
 
+  test "Anthropic Messages and token counting use the selected workspace key" do
+    ConfigHelper.put_config(:anthropic, api_key: "standard-secret", cyber_api_key: "cyber-secret")
+    id = "anthropic:claude-opus-5-5"
+    standard = Models.init_chat_model!(id, transport_opts())
+    cyber = Models.init_chat_model!(id, [api_key: :cyber] ++ transport_opts())
+
+    for {model, opts, key} <- [
+          {standard, [], "standard-secret"},
+          {cyber, [], "cyber-secret"},
+          {standard, [api_key: :cyber], "cyber-secret"},
+          {cyber, [api_key: "explicit-secret"], "explicit-secret"}
+        ] do
+      ChatModel.invoke(model, "Hello", opts)
+      assert_receive {:transport_request, request}
+      assert {"x-api-key", key} in request.headers
+      assert request.json["model"] == "claude-opus-5-5"
+      refute Map.has_key?(request.json, "api_key")
+    end
+
+    BeamWeaver.Anthropic.ChatModel.count_tokens(cyber, "Hello")
+    assert_receive {:transport_request, count}
+    assert String.ends_with?(count.url, "/messages/count_tokens")
+    assert {"x-api-key", "cyber-secret"} in count.headers
+    refute inspect(cyber) =~ "cyber-secret"
+  end
+
+  test "a missing Anthropic Cyber key fails before transport even when the ordinary key is configured" do
+    ConfigHelper.put_config(:anthropic, api_key: "standard-secret")
+    model = Models.init_chat_model!("anthropic:claude-mythos-5-2", [api_key: :cyber] ++ transport_opts())
+    assert {:error, %{type: :missing_api_key}} = ChatModel.invoke(model, "Hello")
+    refute_received {:transport_request, _}
+  end
+
   test "init_embeddings applies the configured OpenAI API key" do
     ConfigHelper.put_config(:openai, api_key: "openai-config-secret")
 

@@ -75,3 +75,4 @@
   * [xAI](providers/xai.md)
   * [Z.ai](providers/zai.md)
   * [TypeSafe](providers/typesafe.md)
+  * [SubQ](providers/subq.md)

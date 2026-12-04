@@ -23,7 +23,7 @@ defmodule BeamWeaver.TestSupport.DocSnippets do
 
   @root Path.expand("..", __DIR__)
   @services ~w(live postgres docker)
-  @live ~r/"(openai|anthropic|google|gemini|deepseek|moonshot|kimi|xai|zai|typesafe):|System\.(?:get_env|fetch_env!)\("(?:OPENAI|ANTHROPIC|GOOGLE|GEMINI|XAI|MOONSHOT|KIMI|ZAI|DEEPSEEK|TYPESAFE)_/
+  @live ~r/"(openai|anthropic|google|gemini|deepseek|moonshot|kimi|xai|zai|subq|typesafe):|System\.(?:get_env|fetch_env!)\("(?:OPENAI|ANTHROPIC|GOOGLE|GEMINI|XAI|MOONSHOT|KIMI|ZAI|DEEPSEEK|SUBQ|TYPESAFE)_/
   @postgres ~r/Checkpoint\.Ecto|Memory\.Ecto|Cache\.Ecto|VectorStore\.EctoPostgres|MyApp\.Repo\b/
   @docker ~r/Sandbox\.Docker/
   # The API key each provider's live examples read, from the environment or .env.
@@ -241,7 +241,7 @@ defmodule BeamWeaver.TestSupport.DocSnippets do
         if mode in @services, do: [mode], else: []
 
     providers =
-      for [_, provider] <- Regex.scan(~r/"(openai|anthropic|google|deepseek|moonshot|xai|zai|typesafe):/, code),
+      for [_, provider] <- Regex.scan(~r/"(openai|anthropic|google|deepseek|moonshot|xai|zai|subq|typesafe):/, code),
           uniq: true,
           do: provider
 
@@ -330,7 +330,7 @@ defmodule BeamWeaver.TestSupport.DocSnippets do
           line: block.line,
           code: block.code,
           models:
-            Regex.scan(~r/"((?:openai|google|anthropic|xai|deepseek|moonshot|zai|typesafe):[\w.-]+)"/, block.code)
+            Regex.scan(~r/"((?:openai|google|anthropic|xai|deepseek|moonshot|zai|subq|typesafe):[\w.-]+)"/, block.code)
             |> Enum.map(&Enum.at(&1, 1))
             |> Enum.uniq(),
           scenario: block.scenario,

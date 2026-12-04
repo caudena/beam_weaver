@@ -8,7 +8,9 @@ answers, caching, token counting and supported compaction requests.
 
 ```elixir
 import Config
-config :beam_weaver, :anthropic, api_key: System.fetch_env!("ANTHROPIC_API_KEY")
+config :beam_weaver, :anthropic,
+  api_key: System.get_env("ANTHROPIC_API_KEY"),
+  cyber_api_key: System.get_env("ANTHROPIC_CYBER_API_KEY")
 ```
 
 Save configuration in your runtime file, then run:
@@ -23,6 +25,58 @@ true = reply.usage_metadata.total_tokens > 0
 
 Use the same identifier in an agent module. Set explicit output/time budgets;
 the provider's maximum output is usually excessive for a short application task.
+
+## Cyber Verification Program
+
+Use the native Claude model ID and select the approved workspace credential
+explicitly. For example, `BeamWeaver.Models.init_chat_model!("anthropic:claude-mythos-5-2", api_key: :cyber)`
+uses the `cyber_api_key` configured above. The same selection works with
+`BeamWeaver.Anthropic.Client.new/1` and as a per-call `api_key:` override.
+Omitting the option uses the ordinary Anthropic credential. Selecting
+`:cyber` with no Cyber key configured returns `:missing_api_key` on invocation.
+
+| Model family | Native IDs in the current program |
+| --- | --- |
+| Mythos | `claude-mythos-5-2`, `claude-mythos-5-1` |
+| Opus | `claude-opus-5-5` |
+| Sonnet | `claude-sonnet-5-5` |
+
+These profiles expose `profile.extra[:access_program] == :cyber_verification`.
+Anthropic assigns access by workspace. An entry in the Models API establishes
+catalog visibility. A successful Messages call verifies inference for that ID.
+The workspace's program tier is managed in Claude Console. Anthropic also
+documents a December 15, 2026 change to credentials permitted for Defense
+Access. [Anthropic Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
+
+To recheck the four IDs through BeamWeaver, export `ANTHROPIC_CYBER_API_KEY`
+and run `mix test --only anthropic_cyber_live test/beam_weaver/anthropic/cyber_live_test.exs`.
+
+### Cyber workspace pricing
+
+Anthropic publishes one direct Messages API token schedule per model. Selecting
+`api_key: :cyber` uses that model's ordinary rates. Mythos 5.2 and 5.1 have
+the same token prices as Fable 5.2 and 5.1 respectively. The table shows
+global Standard USD per million tokens, including the earlier program models,
+as checked on December 4, 2026. [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview) · [Mythos 5.1](https://platform.claude.com/docs/en/models/mythos-5-1/overview)
+
+| Claude model | Uncached input | Output | Cache read | 5-minute write | 1-hour write |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mythos 5.2 | $8 | $40 | $0.20 | $10 | $16 |
+| Mythos 5.1 | $10 | $50 | $0.25 | $12.50 | $20 |
+| Opus 5.5 | $4 | $20 | $0.20 | $5 | $8 |
+| Sonnet 5.5 | $2 | $10 | $0.10 | $2.50 | $4 |
+| Opus 5, 4.8 and 4.7 | $5 | $25 | $0.50 | $6.25 | $10 |
+| Sonnet 5 | $2 | $10 | $0.20 | $2.50 | $4 |
+
+`BeamWeaver.Models.UsageCost.calculate/3` accepts native Anthropic usage
+and normalized BeamWeaver usage. Use the profile of the model that served
+the reply. Cache reads and both write lifetimes are each charged once.
+The eight models above use standard token rates across the 1M context window.
+Batch usage receives the published 50% discount. Supported Fast mode
+requests use the delivered `usage.speed` and the model's Fast rate. Pass
+`inference_geo: :us` to the calculator when the request or workspace
+required US-only routing (1.1×). Hosted tools and negotiated terms can affect
+the invoice. [Processing and caching rates](https://platform.claude.com/docs/en/about-claude/pricing)
 
 ## Thinking and effort
 
@@ -249,23 +303,18 @@ not an unlimited allowance.
 | `anthropic:claude-mythos-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-mythos-5-1` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-mythos-5-2` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `anthropic:claude-opus-4-5` | 200,000 / 64,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `anthropic:claude-opus-4-5-20251101` | 200,000 / 64,000 | chat; text, image, PDF; tools; reasoning |
 | `anthropic:claude-opus-4-6` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-4-7` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-4-8` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-5-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `anthropic:claude-sonnet-4-5` | 200,000 / 64,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `anthropic:claude-sonnet-4-5-20250929` | 200,000 / 64,000 | chat; text, image, PDF; tools; reasoning |
 | `anthropic:claude-sonnet-4-6` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-sonnet-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-sonnet-5-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 
 
-Sonnet 4.5 is deprecated and scheduled to retire on November 30, 2026, with
-Sonnet 5.5 as its recommended replacement. See Anthropic's
-[retirement schedule](https://platform.claude.com/docs/en/about-claude/model-deprecations).
+Use Claude Sonnet 5.5 and Opus 5.5 in place of their 4.5 models.
+[Anthropic retirement schedule](https://platform.claude.com/docs/en/about-claude/model-deprecations)
 
 Undated aliases can follow newer snapshots. Restricted Mythos profiles do not
 imply account entitlement; check Anthropic's

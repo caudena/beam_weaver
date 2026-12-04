@@ -44,9 +44,10 @@ specific API's documented options rather than inventing global feature keys.
 | Group | Credentials and connection settings |
 | --- | --- |
 | `:openai` | `api_key`, `organization`, `project`, `base_url` |
-| `:google`, `:anthropic` | `api_key`, `base_url` |
+| `:google` | `api_key`, `base_url` |
+| `:anthropic` | `api_key`, `base_url`, optional `cyber_api_key` selected with `api_key: :cyber` |
 | `:deepseek` | `api_key`, `base_url`, `beta_base_url`, `anthropic_base_url` |
-| `:moonshot`, `:xai`, `:zai`, `:typesafe` | `api_key`, `base_url` |
+| `:moonshot`, `:subq`, `:xai`, `:zai`, `:typesafe` | `api_key`, `base_url` |
 
 The [provider guides](providers.md) cover operation-specific options and
 endpoint differences. Default service URLs exist; default credentials do not.

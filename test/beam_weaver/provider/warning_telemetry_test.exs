@@ -33,14 +33,14 @@ defmodule BeamWeaver.Provider.WarningTelemetryTest do
     for {name, model, init_opts, call_opts, warned} <- [
           {"Anthropic", "anthropic:claude-haiku-4-5", [], [frequency_penalty: 0.5, metadata: %{user_id: @user_id}],
            [:frequency_penalty]},
-          {"OpenAI Responses", "openai:gpt-4.1", [api: :responses], [stop: ["END"], metadata: %{"user" => @user_id}],
-           [:stop]},
-          {"OpenAI Chat Completions", "openai:gpt-4.1", [api: :chat_completions],
+          {"OpenAI Responses", "openai:gpt-5.4-mini", [api: :responses],
+           [stop: ["END"], metadata: %{"user" => @user_id}], [:stop]},
+          {"OpenAI Chat Completions", "openai:gpt-5.4-mini", [api: :chat_completions],
            [truncation: :auto, metadata: %{"user" => @user_id}], [:truncation]},
           {"xAI Responses", "xai:grok-4.6", [api: :responses], [metadata: %{"user" => @user_id}], [:metadata]},
           {"xAI Chat Completions", "xai:grok-4.6", [api: :chat_completions], [metadata: %{"user" => @user_id}],
            [:metadata]},
-          {"Moonshot", "moonshot:kimi-k2.6", [], [seed: 7, metadata: %{"user" => @user_id}], [:metadata, :seed]},
+          {"Moonshot", "moonshot:kimi-k3.1-pro", [], [seed: 7, metadata: %{"user" => @user_id}], [:metadata, :seed]},
           {"DeepSeek", "deepseek:deepseek-flash", [], [seed: 7, metadata: %{"user" => @user_id}], [:metadata, :seed]},
           {"Z.ai", "zai:glm-5.2", [], [seed: 7, metadata: %{"user" => @user_id}], [:metadata, :seed]}
         ] do

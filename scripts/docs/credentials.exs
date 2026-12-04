@@ -8,6 +8,7 @@ defmodule BeamWeaver.Docs.Credentials do
     deepseek: ~w(DEEPSEEK_API_KEY),
     moonshot: ~w(MOONSHOT_API_KEY KIMI_API_KEY),
     zai: ~w(ZAI_API_KEY),
+    subq: ~w(SUBQ_API_KEY),
     typesafe: ~w(TYPESAFE_API_KEY TYPESAFE_API)
   ]
 

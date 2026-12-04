@@ -126,7 +126,7 @@ defmodule BeamWeaver.Provider.FailedFinishReasonTest do
     {"Z.ai", "zai:glm-5.2", [], "length"},
     {"Z.ai", "zai:glm-5.2", [], "model_context_window_exceeded"},
     {"DeepSeek", "deepseek:deepseek-v4-flash", [], "content_filter"},
-    {"OpenAI Chat Completions", "openai:gpt-4.1", [api: :chat_completions], "content_filter"}
+    {"OpenAI Chat Completions", "openai:gpt-5.4-mini", [api: :chat_completions], "content_filter"}
   ]
 
   for {provider, model, opts, reason} <- @normal do

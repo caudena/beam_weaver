@@ -213,7 +213,7 @@ defmodule BeamWeaver.DeepSeek.ClientTest do
 
     assert {:ok, %{"ok" => true}} =
              Client.anthropic_messages(client, %{
-               "model" => "claude-sonnet-4-5",
+               "model" => "claude-sonnet-4-6",
                "messages" => [],
                "max_tokens" => 16
              })
@@ -430,7 +430,7 @@ defmodule BeamWeaver.DeepSeek.ClientTest do
     """
 
     client = test_client(response_body: anthropic_sse)
-    anthropic_body = %{"model" => "claude-sonnet-4-5", "messages" => [], "stream" => true}
+    anthropic_body = %{"model" => "claude-sonnet-4-6", "messages" => [], "stream" => true}
     assert {:ok, stream} = Client.anthropic_messages_stream(client, anthropic_body)
     assert Enum.to_list(stream) == ["hi"]
 

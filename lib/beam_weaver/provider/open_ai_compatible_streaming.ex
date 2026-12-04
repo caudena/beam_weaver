@@ -92,9 +92,11 @@ defmodule BeamWeaver.Provider.OpenAICompatibleStreaming do
         ) :: {:ok, [Stream.Envelope.t()]} | {:error, term()}
   def finish_typed_events(state, provider, reply) do
     %{events: seen, done: done} = state || %{events: [], done: []}
-    done = merge_done(done)
+    finish_reply(reply.(Enum.reverse(seen)), provider, merge_done(done))
+  end
 
-    case reply.(Enum.reverse(seen)) do
+  defp finish_reply(result, provider, done) do
+    case result do
       {:ok, message} ->
         {:ok, [Stream.envelope(%Events.Message{message: message}, metadata: %{provider: provider}) | done]}
 
@@ -174,18 +176,40 @@ defmodule BeamWeaver.Provider.OpenAICompatibleStreaming do
   # The Chat Completions response a stream's events add up to: the latest
   # value of each top-level field, and for each choice its latest fields and a
   # message with the content, reasoning and tool-call arguments joined.
-  @spec chat_completion([map()]) :: map()
-  def chat_completion(events) when is_list(events) do
-    {response, choices} =
-      Enum.reduce(events, {%{}, %{}}, fn
-        %{"data" => %{} = data}, {response, choices} ->
-          choices = data |> Map.get("choices") |> List.wrap() |> Enum.reduce(choices, &put_choice/2)
-          {put_fields(response, Map.delete(data, "choices")), choices}
+  @spec chat_completion([map()], atom()) :: map()
+  def chat_completion(events, provider \\ :openai) when is_list(events) do
+    events |> accumulate_completion({%{}, %{}}, provider) |> finish_completion()
+  end
 
-        _event, acc ->
-          acc
-      end)
+  # Live Chat Completions use the same accumulator as collected replies.
+  # Keep the assembled fields and terminal event across transport chunks.
+  def hold_completion(typed, events, state, provider) do
+    %{reply: reply, done: done} = state || %{reply: {%{}, %{}}, done: []}
+    {held, typed} = Enum.split_with(typed, &match?(%Stream.Envelope{event: %Events.Done{}}, &1))
+    {typed, %{reply: accumulate_completion(events, reply, provider), done: merge_done(done ++ held)}}
+  end
 
+  def finish_completion_events(nil, _provider, _decode), do: {:ok, []}
+
+  def finish_completion_events(%{reply: reply, done: done}, provider, decode) do
+    case finish_completion(reply) do
+      %{"choices" => []} -> {:ok, done}
+      completion -> finish_reply(decode.(completion), provider, done)
+    end
+  end
+
+  defp accumulate_completion(events, acc, provider) do
+    Enum.reduce(events, acc, fn
+      %{"data" => %{} = data}, {response, choices} ->
+        choices = data |> Map.get("choices") |> List.wrap() |> Enum.reduce(choices, &put_choice(&1, &2, provider))
+        {put_fields(response, Map.delete(data, "choices")), choices}
+
+      _event, acc ->
+        acc
+    end)
+  end
+
+  defp finish_completion({response, choices}) do
     choices =
       choices
       |> Enum.sort_by(fn {index, _choice} -> index end)
@@ -194,16 +218,22 @@ defmodule BeamWeaver.Provider.OpenAICompatibleStreaming do
     Map.put(response, "choices", choices)
   end
 
-  defp put_choice(%{} = choice, choices) do
+  defp put_choice(%{} = choice, choices, provider) do
     index = choice["index"] || 0
     delta = choice["delta"] || %{}
     current = Map.get(choices, index, %{fields: %{}, message: %{}, tool_calls: %{}})
 
     message =
       Enum.reduce(delta, current.message, fn
-        {key, text}, acc when key in ["content", "reasoning_content", "refusal"] -> append_text(acc, key, text)
-        {"tool_calls", _calls}, acc -> acc
-        {key, value}, acc -> put_present(acc, key, value)
+        {key, text}, acc
+        when key in ["content", "reasoning_content", "refusal"] or (provider == :subq and key == "reasoning") ->
+          append_text(acc, key, text)
+
+        {"tool_calls", _calls}, acc ->
+          acc
+
+        {key, value}, acc ->
+          put_present(acc, key, value)
       end)
 
     tool_calls = delta |> Map.get("tool_calls") |> List.wrap() |> Enum.reduce(current.tool_calls, &put_tool_call/2)
@@ -215,7 +245,7 @@ defmodule BeamWeaver.Provider.OpenAICompatibleStreaming do
     })
   end
 
-  defp put_choice(_choice, choices), do: choices
+  defp put_choice(_choice, choices, _provider), do: choices
 
   defp put_tool_call(%{} = call, calls) do
     function = call["function"] || %{}

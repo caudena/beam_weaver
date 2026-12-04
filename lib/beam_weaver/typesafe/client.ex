@@ -13,9 +13,10 @@ defmodule BeamWeaver.TypeSafe.Client do
 
   alias BeamWeaver.Config
   alias BeamWeaver.Core.Error
-  alias BeamWeaver.Provider.{HTTPClient, ResponseDecoder}
-  alias BeamWeaver.Transport.{Request, Response}
-  alias BeamWeaver.TypeSafe.Decoder
+  alias BeamWeaver.Provider.{HTTPClient, SystemOne}
+  alias BeamWeaver.Transport.Request
+
+  @request_id_header "x-typesafe-request-id"
 
   defstruct [:http, base_url: "https://api.typesafe.ai"]
   @type t :: %__MODULE__{}
@@ -44,9 +45,7 @@ defmodule BeamWeaver.TypeSafe.Client do
 
   @doc false
   def evaluate(%__MODULE__{} = client, body, opts) do
-    with {:ok, raw, request_id} <- decode(HTTPClient.post_json(client.http, body, with_feature_headers(opts))) do
-      Decoder.decode(raw, body["questions"], body["model"], request_id, opts)
-    end
+    SystemOne.evaluate(client.http, body, with_feature_headers(opts), @request_id_header)
   end
 
   defp with_feature_headers(opts) do
@@ -77,7 +76,11 @@ defmodule BeamWeaver.TypeSafe.Client do
     endpoint = String.trim_trailing(client.base_url, "/") <> "/v1/models"
 
     with {:ok, %{"models" => models}, request_id} <-
-           decode(HTTPClient.get(client.http, Keyword.put(opts, :endpoint, endpoint))),
+           SystemOne.json(
+             HTTPClient.get(client.http, Keyword.put(opts, :endpoint, endpoint)),
+             :typesafe,
+             @request_id_header
+           ),
          true <- is_list(models) and Enum.all?(models, &valid_model?/1) do
       {:ok, %{models: models, request_id: request_id}}
     else
@@ -90,22 +93,4 @@ defmodule BeamWeaver.TypeSafe.Client do
     do: is_binary(name) and is_binary(desc) and is_binary(date)
 
   defp valid_model?(_), do: false
-
-  defp decode(result) do
-    with {:ok, body} <-
-           ResponseDecoder.json(result,
-             provider: :typesafe,
-             request_id_header: "x-typesafe-request-id",
-             error_payload: &error_payload/1
-           ) do
-      {:ok, %Response{headers: headers}} = result
-      {:ok, body, Map.new(headers)["x-typesafe-request-id"]}
-    end
-  end
-
-  defp error_payload(%{"detail" => %{"message" => message} = detail}) when is_binary(message),
-    do: Map.put_new(detail, "type", detail["error_type"])
-
-  defp error_payload(%{"detail" => message}) when is_binary(message), do: %{"message" => message}
-  defp error_payload(_body), do: nil
 end

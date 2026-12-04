@@ -17,13 +17,13 @@ defmodule BeamWeaver.Provider.TypedStreamTest do
   end
 
   @providers [
-    {"OpenAI Responses", "openai:gpt-4.1", [], :responses},
-    {"OpenAI Chat Completions", "openai:gpt-4.1", [api: :chat_completions], :chat_completions},
+    {"OpenAI Responses", "openai:gpt-5.4-mini", [], :responses},
+    {"OpenAI Chat Completions", "openai:gpt-5.4-mini", [api: :chat_completions], :chat_completions},
     {"xAI Responses", "xai:grok-4.3", [], :responses},
     {"xAI Chat Completions", "xai:grok-4.3", [api: :chat_completions], :chat_completions},
     {"Anthropic", "anthropic:claude-haiku-4-5", [], :anthropic},
-    {"Gemini", "google:gemini-2.5-flash", [], :gemini},
-    {"Kimi", "moonshot:kimi-k2.6", [], :chat_completions},
+    {"Gemini", "google:gemini-3.8-flash", [], :gemini},
+    {"Kimi", "moonshot:kimi-k3.1-pro", [], :chat_completions},
     {"Z.ai", "zai:glm-5.2", [], :chat_completions},
     {"DeepSeek Chat Completions", "deepseek:deepseek-v4-flash", [], :chat_completions},
     {"DeepSeek Responses", "deepseek:deepseek-v4-flash", [api: :responses], :responses}
@@ -149,7 +149,7 @@ defmodule BeamWeaver.Provider.TypedStreamTest do
           }
         ],
         "usageMetadata" => %{"promptTokenCount" => 5, "candidatesTokenCount" => 3, "totalTokenCount" => 8},
-        "modelVersion" => "gemini-2.5-flash"
+        "modelVersion" => "gemini-3.8-flash"
       }
     ])
   end

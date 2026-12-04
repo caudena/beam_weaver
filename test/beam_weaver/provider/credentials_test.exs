@@ -26,7 +26,7 @@ defmodule BeamWeaver.Provider.CredentialsTest do
     {"google:gemini-3.5-flash", [], :google},
     {"xai:grok-4.6", [], :xai},
     {"xai:grok-4.6", [api: :chat_completions], :xai},
-    {"moonshot:kimi-k2.6", [], :moonshot},
+    {"moonshot:kimi-k3.1-pro", [], :moonshot},
     {"zai:glm-5.2", [], :zai},
     {"deepseek:deepseek-v4-flash", [], :deepseek},
     {"deepseek:deepseek-v4-flash", [api: :responses], :deepseek}

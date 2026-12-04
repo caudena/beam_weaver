@@ -9,7 +9,7 @@ defmodule BeamWeaver.Provider.FallbackRepliesTest do
   @lookup %{"order_id" => "A-1001"}
 
   test "Chat Completions takes an Anthropic thinking reply as its text and tool calls" do
-    for id <- ["openai:gpt-4.1", "xai:grok-4.6"] do
+    for id <- ["openai:gpt-5.4-mini", "xai:grok-4.6"] do
       model = Models.init_chat_model!(id, api: :chat_completions)
       assert {:ok, body} = model.__struct__.request_body(model, conversation(anthropic_reply(), "toolu_1"))
 
@@ -32,7 +32,7 @@ defmodule BeamWeaver.Provider.FallbackRepliesTest do
   end
 
   test "Chat Completions takes a Responses API reply's calls by the ids their results answer" do
-    model = Models.init_chat_model!("openai:gpt-4.1", api: :chat_completions)
+    model = Models.init_chat_model!("openai:gpt-5.4-mini", api: :chat_completions)
     assert {:ok, body} = model.__struct__.request_body(model, conversation(responses_reply(), "call_1"))
 
     assert [_user, %{"content" => content, "tool_calls" => [call]}, %{"tool_call_id" => "call_1"}] = body["messages"]
@@ -155,7 +155,7 @@ defmodule BeamWeaver.Provider.FallbackRepliesTest do
     {:ok, reply} =
       BeamWeaver.OpenAI.ChatCompletions.Messages.response_to_message(%{
         "id" => "chatcmpl-1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [
           %{
             "index" => 0,

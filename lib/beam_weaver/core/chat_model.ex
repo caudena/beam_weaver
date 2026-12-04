@@ -566,6 +566,7 @@ defmodule BeamWeaver.Core.ChatModel do
       "Google" in parts -> "google"
       "XAI" in parts -> "xai"
       "Moonshot" in parts -> "moonshot"
+      "SubQ" in parts -> "subq"
       "ZAI" in parts -> "zai"
       "DeepSeek" in parts -> "deepseek"
       parts == ["BeamWeaver", "Models", "FakeChatModel"] -> "fake"

@@ -13,7 +13,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     "gemini-3-pro-image-preview" => %{shutdown_date: "2026-06-25", replacement: "gemini-3-pro-image"},
     "gemini-3.1-flash-lite-preview" => %{
       shutdown_date: "2026-05-25",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-3-pro-preview" => %{
       shutdown_date: "2026-03-09",
@@ -33,7 +33,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.5-flash-lite-preview-09-2025" => %{
       shutdown_date: "2026-03-31",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.5-flash-preview-05-20" => %{
       shutdown_date: "2025-11-18",
@@ -57,11 +57,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.0-flash-lite" => %{
       shutdown_date: "2026-06-01",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.0-flash-lite-001" => %{
       shutdown_date: "2026-06-01",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.0-flash-preview-image-generation" => %{
       shutdown_date: "2025-11-14",
@@ -69,11 +69,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.0-flash-lite-preview" => %{
       shutdown_date: "2025-12-09",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.0-flash-lite-preview-02-05" => %{
       shutdown_date: "2025-12-09",
-      replacement: "gemini-3.1-flash-lite"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.0-flash-live-001" => %{
       shutdown_date: "2025-12-09",
@@ -116,7 +116,16 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     "gemini-2.5-pro" => "gemini-3.8-flash",
     "gemini-2.5-flash" => "gemini-3.5-flash-lite"
   }
-  @reroute_date ~D[2026-12-01]
+  @scheduled_google_models Map.merge(@scheduled_google_models, %{
+                             "gemini-4-argon" => %{
+                               scheduled_shutdown_date: "2026-12-15",
+                               recommended_replacement: "gemini-4-carbon"
+                             },
+                             "gemini-3.1-flash-lite" => %{
+                               scheduled_shutdown_date: "2027-05-07",
+                               recommended_replacement: "gemini-3.5-flash-lite"
+                             }
+                           })
 
   @unavailable_google_models %{
     "gemini-3.5-flash-cyber" => %{
@@ -260,7 +269,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
   }
 
   @gemini_4_specs [
-    {"gemini-4-argon", "Gemini 4 Argon", nil, :medium, 32_768, false, {2.00, 0.10, 10.00}, {3.60, 0.18, 18.00}},
     {"gemini-4-carbon", "Gemini 4 Carbon", "2026-11-10", :medium, 32_768, false, {2.00, 0.10, 10.00},
      {3.60, 0.18, 18.00}},
     {"gemini-4-hydrogen", "Gemini 4 Hydrogen", "2026-11-12", :high, 65_536, true, {1.50, 0.075, 7.50},
@@ -274,7 +282,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                        levels = if thinking == :high, do: [:low, :medium, :high, :xhigh], else: [:low, :medium, :high]
 
                        promotion =
-                         if id in ["gemini-4-argon", "gemini-4-carbon"], do: @gemini_4_intro_pricing, else: %{}
+                         if id == "gemini-4-carbon", do: @gemini_4_intro_pricing, else: %{}
 
                        extra =
                          @gemini_4_extra
@@ -396,47 +404,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
             })
         })
       ),
-    {:google, "gemini-3.1-flash-lite"} =>
-      Profile.new(
-        Map.merge(@gemini_profile, %{
-          id: "gemini-3.1-flash-lite",
-          name: "Gemini 3.1 Flash-Lite",
-          status: :active,
-          release_date: "2026-05-07",
-          last_updated: "2026-08-27",
-          supported_params: Params.google(),
-          extra:
-            Map.merge(@gemini_extra, %{
-              input_price_per_mtok: 0.25,
-              audio_input_price_per_mtok: 0.50,
-              cached_input_price_per_mtok: 0.025,
-              cached_audio_input_price_per_mtok: 0.05,
-              output_price_per_mtok: 1.50,
-              batch_input_price_per_mtok: 0.125,
-              batch_audio_input_price_per_mtok: 0.25,
-              batch_cached_input_price_per_mtok: 0.0125,
-              batch_cached_audio_input_price_per_mtok: 0.025,
-              batch_output_price_per_mtok: 0.75,
-              flex_input_price_per_mtok: 0.125,
-              flex_audio_input_price_per_mtok: 0.25,
-              flex_cached_input_price_per_mtok: 0.0125,
-              flex_cached_audio_input_price_per_mtok: 0.025,
-              flex_output_price_per_mtok: 0.75,
-              priority_input_price_per_mtok: 0.45,
-              priority_audio_input_price_per_mtok: 0.90,
-              priority_cached_input_price_per_mtok: 0.045,
-              priority_cached_audio_input_price_per_mtok: 0.09,
-              priority_output_price_per_mtok: 2.70,
-              context_cache_storage_price_per_mtok_hour: 1.00,
-              priority_context_cache_storage_price_per_mtok_hour: 1.80,
-              pricing_source_url: "https://ai.google.dev/gemini-api/docs/pricing",
-              scheduled_shutdown_date: "2027-05-07",
-              recommended_replacement: "gemini-3.5-flash-lite",
-              built_in_tools: [:code_execution, :file_search, :google_maps, :google_search, :url_context],
-              unsupported_tools: [:computer_use]
-            })
-        })
-      ),
     {:google, "gemini-3.1-pro-preview"} =>
       Profile.new(
         Map.merge(@gemini_profile, %{
@@ -488,64 +455,45 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                 Map.put(profiles, {:google, alias_id}, %{profile | last_updated: "2026-10-19"})
               end
             )
-  def profiles do
-    aliases = Enum.map(@rerouted_google_models, fn {model, _} -> elem(resolve(model), 1) end)
-    Map.values(@profiles) ++ aliases
-  end
+  @deprecated_models @deprecated_google_models
+                     |> Map.merge(
+                       Map.new(@scheduled_google_models, fn {id, info} ->
+                         {id, %{replacement: info.recommended_replacement, shutdown_date: info.scheduled_shutdown_date}}
+                       end)
+                     )
+                     |> Map.merge(
+                       Map.new(@rerouted_google_models, fn {id, replacement} ->
+                         {id, %{replacement: replacement, reroutes_on: "2026-12-01"}}
+                       end)
+                     )
 
-  def resolve(model, today \\ nil) do
-    cond do
-      metadata = @deprecated_google_models[model] ->
-        ProfileRegistry.deprecated_error(
-          :google,
-          model,
-          "Google model is deprecated or scheduled for shutdown",
-          metadata
-        )
+  def profiles, do: Map.values(@profiles)
 
-      metadata = @unavailable_google_models[model] ->
-        {:error,
-         Error.new(
-           :unsupported_model,
-           "Google model is not available through the Gemini API",
-           Map.merge(metadata, %{provider: :google, model: model})
-         )}
+  def validate_model(model) when is_map_key(@deprecated_models, model),
+    do:
+      ProfileRegistry.deprecated_error(
+        :google,
+        model,
+        "Google model is deprecated or scheduled for shutdown",
+        @deprecated_models[model]
+      )
 
-      replacement = @rerouted_google_models[model] ->
-        rerouted_profile(model, replacement, today || Date.utc_today())
+  def validate_model(_model), do: :ok
 
-      metadata = @scheduled_google_models[model] ->
-        profile = BeamWeaver.Models.ProfileRegistry.Fallbacks.profile(:google, model)
-        {:ok, %{profile | status: :deprecated, extra: Map.merge(profile.extra, metadata)}}
+  def resolve(model, _today \\ nil) do
+    with :ok <- validate_model(model) do
+      case @unavailable_google_models[model] do
+        nil ->
+          ProfileRegistry.fetch_or_fallback(@profiles, :google, model)
 
-      true ->
-        ProfileRegistry.fetch_or_fallback(@profiles, :google, model)
-    end
-  end
-
-  defp rerouted_profile(model, replacement, today) do
-    profile =
-      case Date.compare(today, @reroute_date) do
-        :lt ->
-          BeamWeaver.Models.ProfileRegistry.Fallbacks.profile(:google, model)
-
-        _ ->
-          {:ok, profile} = ProfileRegistry.fetch_alias(@profiles, :google, model, replacement)
-          profile
+        metadata ->
+          {:error,
+           Error.new(
+             :unsupported_model,
+             "Google model is not available through the Gemini API",
+             Map.merge(metadata, %{provider: :google, model: model})
+           )}
       end
-
-    {:ok,
-     %{
-       profile
-       | status: :deprecated,
-         last_updated: "2026-11-02",
-         extra:
-           Map.merge(profile.extra, %{
-             deprecated_at: "2026-11-02",
-             reroutes_on: Date.to_iso8601(@reroute_date),
-             recommended_replacement: replacement,
-             lifecycle_source_url: "https://aistudio.google.com/docs/changelog#11-02-2026"
-           })
-     }}
+    end
   end
 end

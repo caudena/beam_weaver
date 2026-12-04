@@ -16,7 +16,8 @@ defmodule BeamWeaver.OpenAI.Provider do
   # every call.
   @impl true
   def chat_model(opts) do
-    with {:ok, module} <- chat_module(opts),
+    with :ok <- ProfileRegistry.OpenAI.validate_model(opts[:model]),
+         {:ok, module} <- chat_module(opts),
          :ok <- RequestMetadata.validate(Keyword.get(opts, :metadata), Keyword.get(opts, :model)),
          do: {:ok, module}
   end

@@ -179,6 +179,7 @@ defmodule BeamWeaver.Models do
     {"gemini-", "Gemini", "google"},
     {"kimi-", "Kimi", "moonshot"},
     {"glm-", "GLM", "zai"},
+    {"subq-", "SubQ", "subq"},
     {"deepseek-", "DeepSeek", "deepseek"}
   ]
 
@@ -221,10 +222,12 @@ defmodule BeamWeaver.Models do
   def fetch_profile(provider, model_id, opts) do
     cond do
       profile = Keyword.get(opts, :profile) ->
-        {:ok, BeamWeaver.Models.Profile.new(profile)}
+        with :ok <- BeamWeaver.Models.ProfileRegistry.validate_model(provider, model_id),
+             do: {:ok, BeamWeaver.Models.Profile.new(profile)}
 
       registry = Keyword.get(opts, :profile_registry) ->
-        fetch_profile_from_registry(registry, provider, model_id)
+        with :ok <- BeamWeaver.Models.ProfileRegistry.validate_model(provider, model_id),
+             do: fetch_profile_from_registry(registry, provider, model_id)
 
       true ->
         ProviderRegistry.profile(provider, model_id)
@@ -262,6 +265,7 @@ defmodule BeamWeaver.Models do
   # options such as `tools:` belong to each call; `init_options/2` separates
   # them from an agent's model options.
   @api_models [
+    BeamWeaver.SubQ.ChatModel,
     BeamWeaver.OpenAI.ChatModel,
     BeamWeaver.OpenAI.ChatCompletionsModel,
     BeamWeaver.XAI.ChatModel,
@@ -273,6 +277,8 @@ defmodule BeamWeaver.Models do
   ]
 
   @base_url_models [
+    BeamWeaver.SubQ.ChatModel,
+    BeamWeaver.SubQ.DecisionModel,
     BeamWeaver.OpenAI.ChatModel,
     BeamWeaver.OpenAI.ChatCompletionsModel,
     BeamWeaver.OpenAI.EmbeddingModel,
@@ -285,6 +291,7 @@ defmodule BeamWeaver.Models do
   ]
 
   @other_builtin_models [
+    BeamWeaver.SubQ.DecisionModel,
     BeamWeaver.Anthropic.ChatModel,
     BeamWeaver.Google.ChatModel,
     BeamWeaver.ZAI.ChatModel,

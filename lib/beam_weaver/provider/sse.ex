@@ -10,19 +10,40 @@ defmodule BeamWeaver.Provider.SSE do
   def events(_body), do: []
 
   @spec process_chunk(binary(), binary() | term(), keyword()) :: {[map()], binary()}
-  def process_chunk(buffer, chunk, opts \\ [])
-
-  def process_chunk(buffer, chunk, opts) when is_binary(buffer) and is_binary(chunk) do
-    {events, [remaining]} =
-      (buffer <> chunk)
-      |> String.replace("\r\n", "\n")
-      |> String.split("\n\n")
-      |> Enum.split(-1)
-
-    {Enum.flat_map(events, &parse_event(&1, opts)), remaining}
+  def process_chunk(buffer, chunk, opts \\ []) do
+    {events, remaining, _done?} = decode_chunk(buffer, chunk, opts)
+    {events, remaining}
   end
 
-  def process_chunk(buffer, _chunk, _opts) when is_binary(buffer), do: {[], buffer}
+  # Report the wire terminator separately. A JSON string containing "[DONE]"
+  # is ordinary event data and cannot complete a stream.
+  @spec decode_chunk(binary(), term(), keyword()) :: {[map()], binary(), boolean()}
+  def decode_chunk(buffer, chunk, opts \\ [])
+
+  def decode_chunk(buffer, chunk, opts) when is_binary(buffer) and is_binary(chunk) do
+    (buffer <> chunk)
+    |> String.replace("\r\n", "\n")
+    |> String.split("\n\n")
+    |> decode_frames(opts, [], false)
+  end
+
+  def decode_chunk(buffer, _chunk, _opts) when is_binary(buffer), do: {[], buffer, false}
+
+  defp decode_frames([remaining], _opts, events, done?), do: {Enum.reverse(events), remaining, done?}
+
+  defp decode_frames([frame | rest], opts, events, done?) do
+    case parse_event(frame, opts) do
+      :done ->
+        events = if opts[:include_done], do: [%{"data" => "[DONE]"} | events], else: events
+        decode_frames(rest, opts, events, true)
+
+      :skip ->
+        decode_frames(rest, opts, events, done?)
+
+      event ->
+        decode_frames(rest, opts, [event | events], done?)
+    end
+  end
 
   defp parse_event(event, opts) do
     lines = String.split(event, "\n", trim: true)
@@ -40,20 +61,16 @@ defmodule BeamWeaver.Provider.SSE do
       |> Enum.map(&String.trim_leading(&1, "data:"))
       |> Enum.map_join("\n", &String.trim/1)
 
-    if data in ["", "[DONE]"] do
-      []
-    else
-      case BeamWeaver.JSON.decode(data) do
-        {:ok, decoded} ->
-          [%{"event" => event_name, "data" => decoded}]
+    decode_data(data, event_name, opts)
+  end
 
-        {:error, _error} ->
-          if Keyword.get(opts, :strict, false) do
-            raise ArgumentError, "provider SSE event contains invalid JSON"
-          else
-            []
-          end
-      end
+  defp decode_data("[DONE]", _event_name, _opts), do: :done
+  defp decode_data("", _event_name, _opts), do: :skip
+
+  defp decode_data(data, event_name, opts) do
+    case BeamWeaver.JSON.decode(data) do
+      {:ok, decoded} -> %{"event" => event_name, "data" => decoded}
+      {:error, _} -> if opts[:strict], do: raise(ArgumentError, "provider SSE event contains invalid JSON"), else: :skip
     end
   end
 end

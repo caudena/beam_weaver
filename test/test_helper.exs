@@ -1,7 +1,7 @@
 # `assert_receive` returns as soon as the message arrives, so a generous default
 # only slows down failing tests while keeping passing ones stable under load.
 ExUnit.start(
-  exclude: [docker: true, postgres: true, typesafe_live: true],
+  exclude: [docker: true, postgres: true, typesafe_live: true, subq_live: true, anthropic_cyber_live: true],
   assert_receive_timeout: 1_000
 )
 

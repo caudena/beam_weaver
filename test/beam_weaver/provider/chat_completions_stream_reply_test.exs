@@ -46,7 +46,7 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
   end
 
   # Each provider keeps its own request-id header in the reply's metadata.
-  for {provider, model, header} <- [{"moonshot", "kimi-k2.6", :msh_request_id}, {"zai", "glm-5.2", :x_log_id}] do
+  for {provider, model, header} <- [{"moonshot", "kimi-k3.1-pro", :msh_request_id}, {"zai", "glm-5.2", :x_log_id}] do
     test "#{provider}: a streaming agent sends the reply's reasoning back with the tool result" do
       tool_turn =
         sse([
@@ -182,13 +182,13 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
     events = [
       %{
         "id" => "chatcmpl_1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "system_fingerprint" => "fp_1",
         "choices" => [%{"index" => 0, "delta" => %{"role" => "assistant", "content" => "Checking."}}]
       },
       %{
         "id" => "chatcmpl_1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [
           %{
             "index" => 0,
@@ -207,7 +207,7 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
       },
       %{
         "id" => "chatcmpl_1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [
           %{
             "index" => 0,
@@ -217,12 +217,12 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
       },
       %{
         "id" => "chatcmpl_1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [%{"index" => 0, "delta" => %{}, "finish_reason" => "tool_calls"}]
       },
       %{
         "id" => "chatcmpl_1",
-        "model" => "gpt-4.1",
+        "model" => "gpt-5.4-mini",
         "choices" => [],
         "usage" => %{"prompt_tokens" => 5, "completion_tokens" => 2, "total_tokens" => 7}
       }
@@ -251,7 +251,7 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
       })
 
     {:ok, model} =
-      BeamWeaver.Models.init_chat_model("openai:gpt-4.1",
+      BeamWeaver.Models.init_chat_model("openai:gpt-5.4-mini",
         api: :chat_completions,
         api_key: "k",
         transport: ScriptedSSE,
@@ -276,7 +276,7 @@ defmodule BeamWeaver.Provider.ChatCompletionsStreamReplyTest do
     end
   end
 
-  for {provider, model} <- [{"xai", "grok-4.3"}, {"openai", "gpt-4.1"}] do
+  for {provider, model} <- [{"xai", "grok-4.3"}, {"openai", "gpt-5.4-mini"}] do
     test "#{provider} chat completions: a streaming agent keeps the reply's usage and metadata" do
       body =
         sse([

@@ -27,8 +27,8 @@ provider state beyond display text.
 
 ## Gemini 4
 
-Argon and Carbon support `thinking_level: :low`, `:medium`, or `:high` and
-default to `:medium`. Hydrogen (`google:gemini-4-hydrogen`) and Neon
+Carbon supports `thinking_level: :low`, `:medium`, or `:high` and
+defaults to `:medium`. Hydrogen (`google:gemini-4-hydrogen`) and Neon
 (`google:gemini-4-neon`) also support `:xhigh` and default to `:high`.
 Input, thinking, and output share a 1,048,576-token window. BeamWeaver follows
 continuation checkpoints automatically for ordinary invocations, collected
@@ -38,15 +38,15 @@ output budget is 65,536 tokens. For longer work, set `max_output_tokens:` up
 to the shared context limit minus your input. A `MAX_TOKENS` response ends
 generation at your requested budget. [Carbon model specification](https://aistudio.google.com/docs/models/gemini-4-carbon)
 
-All four models use implicit caching only. Their profiles reject
+These three models use implicit caching only. Their profiles reject
 `cached_content:`, thinking budgets, and sampling controls.
 
 | API model | Standard input | Cached input | Output including thinking |
 | --- | ---: | ---: | ---: |
 | Hydrogen | $1.50 | $0.075 | $7.50 |
 | Neon | $3.00 | $0.15 | $15.00 |
-| Argon and Carbon through November 30, 2026 | $2.00 | $0.10 | $10.00 |
-| Argon and Carbon from December 1, 2026 | $4.00 | $0.20 | $20.00 |
+| Carbon through November 30, 2026 | $2.00 | $0.10 | $10.00 |
+| Carbon from December 1, 2026 | $4.00 | $0.20 | $20.00 |
 
 Rates are USD per million tokens. Hydrogen also has a free tier. Batch and
 Flex cost 0.5× the listed paid Standard rates, and Priority costs 1.8×.
@@ -78,7 +78,7 @@ Then a `CONTINUATION` response is returned as `provider_pause`, and its
 `response_metadata.continuation_token` can be passed as `continuation_token:`
 with the original messages and generation options. Single-request output limits
 are 65,536 for streaming and for nonstreaming Hydrogen and Neon, and 32,768 for
-nonstreaming Argon and Carbon. [Gemini long decode](https://aistudio.google.com/docs/long-decode?generate-content=true)
+nonstreaming Carbon. [Gemini long decode](https://aistudio.google.com/docs/long-decode?generate-content=true)
 
 Google's November release documents native Office and OpenDocument content and
 page, cell and time-range slicing on the Interactions API. BeamWeaver's chat
@@ -239,16 +239,12 @@ not an unlimited allowance.
 
 | Model | Input / output tokens | Operations and capabilities |
 | --- | --- | --- |
-| `google:gemini-2.5-flash` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
-| `google:gemini-2.5-pro` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
-| `google:gemini-3.1-flash-lite` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.1-pro-preview` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.5-flash` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.5-flash-lite` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.6-flash` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.7-flash` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-3.8-flash` | 1,048,576 / 65,536 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
-| `google:gemini-4-argon` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-4-carbon` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-4-hydrogen` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-4-neon` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
@@ -261,10 +257,10 @@ and aliases can have different availability from stable models. See Google's
 [model reference](https://ai.google.dev/gemini-api/docs/models) and
 [retirement schedule](https://ai.google.dev/gemini-api/docs/deprecations).
 
-On December 1, 2026, Google begins routing `gemini-2.5-pro` to
-`gemini-3.8-flash` and `gemini-2.5-flash` to `gemini-3.5-flash-lite`.
-The registry resolves those IDs to the replacement capabilities and rates
-from that date. [Gemini release notes](https://aistudio.google.com/docs/changelog#11-02-2026)
+Use `gemini-4-carbon` for Gemini 4 Argon workloads. Select
+`gemini-3.8-flash` for Gemini 2.5 Pro workloads and `gemini-3.5-flash-lite`
+for Gemini 2.5 Flash or 3.1 Flash-Lite workloads. BeamWeaver rejects the old
+IDs before sending a request. [Google model lifecycle](https://aistudio.google.com/docs/deprecations)
 
 ## Further reading
 

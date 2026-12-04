@@ -19,7 +19,7 @@
           "role": "user"
         }
       ],
-      "model": "kimi-k2.6",
+      "model": "kimi-k3.1-pro",
       "stream": false
     },
     "method": "POST",

@@ -25,13 +25,14 @@ true = byte_size(BeamWeaver.Core.Message.text(reply)) > 0
 
 | Provider | Model IDs | Chat capabilities |
 | --- | --- | --- |
-| [OpenAI](providers/openai.md) (`openai:`) | 23 chat, 1 decision, 2 embedding, 2 image | Tools: 21 of 23; structured output: 21 of 23; reasoning: 22 of 23; images: 21 of 23 |
-| [Anthropic](providers/anthropic.md) (`anthropic:`) | 21 chat | Tools: all; structured output: 18 of 21; reasoning: all; images: all |
-| [Google Gemini](providers/google.md) (`google:`) | 13 chat, 1 decision | Tools: all; structured output: all; reasoning: all; images: all |
+| [OpenAI](providers/openai.md) (`openai:`) | 19 chat, 1 decision, 2 embedding, 2 image | Tools: 17 of 19; structured output: 17 of 19; reasoning: all; images: 17 of 19 |
+| [Anthropic](providers/anthropic.md) (`anthropic:`) | 17 chat | Tools: all; structured output: 16 of 17; reasoning: all; images: all |
+| [Google Gemini](providers/google.md) (`google:`) | 9 chat, 1 decision | Tools: all; structured output: all; reasoning: all; images: all |
 | [xAI](providers/xai.md) (`xai:`) | 8 chat | Tools: all; structured output: all; reasoning: 7 of 8; images: all |
-| [Moonshot (Kimi)](providers/moonshot.md) (`moonshot:`) | 6 chat | Tools: all; structured output: all; reasoning: all; images: all |
+| [Moonshot (Kimi)](providers/moonshot.md) (`moonshot:`) | 3 chat | Tools: all; structured output: all; reasoning: all; images: all |
 | [Z.ai](providers/zai.md) (`zai:`) | 9 chat | Tools: all; structured output: all; reasoning: all; images: 3 of 9 |
 | [DeepSeek](providers/deepseek.md) (`deepseek:`) | 4 chat | Tools: all; structured output: all; reasoning: all; images: 3 of 4 |
+| [SubQ](providers/subq.md) (`subq:`) | 2 chat, 2 decision | Tools: all; structured output: all; reasoning: all; images: all |
 | [TypeSafe](providers/typesafe.md) (`typesafe:`) | 4 decision | Typed decisions; no chat model |
 
 This table describes checked-in model profiles. Counts include aliases and
@@ -87,7 +88,7 @@ reasoning blocks are replayed only to compatible provider endpoints; preserving
 full message objects lets codecs retain the information they need.
 
 `ModelFallback` changes the model after failure and uses its own credentials.
-`ModelRetry` adds bounded retries for failed calls. Gemini 4 Argon and Carbon resume
+`ModelRetry` adds bounded retries for failed calls. Gemini 4 Carbon resumes
 interrupted long-decode hops internally. [Gemini 4 continuation](providers/google.md#gemini-4)
 A fallback success does not establish that the primary integration worked.
 [Built-in Middleware](builtin_middleware.md) explains ordering and budgets.

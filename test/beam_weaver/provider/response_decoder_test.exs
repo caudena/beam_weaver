@@ -260,7 +260,7 @@ defmodule BeamWeaver.Provider.ResponseDecoderTest do
       )
 
     request_body = %{
-      "model" => "kimi-k2.6",
+      "model" => "kimi-k3.1-pro",
       "api_key" => "body-secret",
       "messages" => [%{"role" => "user", "content" => "hello"}],
       "tools" => [%{"type" => "function", "function" => %{"name" => "lookup_account"}}]

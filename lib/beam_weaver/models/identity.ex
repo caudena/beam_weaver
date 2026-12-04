@@ -62,6 +62,8 @@ defmodule BeamWeaver.Models.Identity do
   defp function_value(_model, _function), do: nil
 
   @module_providers %{
+    BeamWeaver.SubQ.ChatModel => "subq",
+    BeamWeaver.SubQ.DecisionModel => "subq",
     BeamWeaver.OpenAI.ChatModel => "openai",
     BeamWeaver.OpenAI.ChatCompletionsModel => "openai",
     BeamWeaver.OpenAI.ResponsesModel => "openai",

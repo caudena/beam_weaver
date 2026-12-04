@@ -1,8 +1,106 @@
 defmodule BeamWeaver.Models.UsageCostTest do
   use ExUnit.Case, async: true
 
-  alias BeamWeaver.Models.Profile
-  alias BeamWeaver.Models.UsageCost
+  alias BeamWeaver.Models.{Profile, ProfileRegistry, UsageCost}
+
+  test "Anthropic Cyber workspace and regular keys use the same served-model rates, including both cache TTLs" do
+    usage = %{
+      "input_tokens" => 100,
+      "output_tokens" => 10,
+      "cache_read_input_tokens" => 50,
+      "cache_creation_input_tokens" => 30,
+      "cache_creation" => %{"ephemeral_5m_input_tokens" => 10, "ephemeral_1h_input_tokens" => 20}
+    }
+
+    for {id, input, output, cached, five_min, one_hour} <- [
+          {"claude-mythos-5-2", 8, 40, 0.20, 10, 16},
+          {"claude-mythos-5-1", 10, 50, 0.25, 12.5, 20},
+          {"claude-opus-5-5", 4, 20, 0.20, 5, 8},
+          {"claude-sonnet-5-5", 2, 10, 0.10, 2.5, 4},
+          {"claude-opus-5", 5, 25, 0.50, 6.25, 10},
+          {"claude-opus-4-8", 5, 25, 0.50, 6.25, 10},
+          {"claude-opus-4-7", 5, 25, 0.50, 6.25, 10},
+          {"claude-sonnet-5", 2, 10, 0.20, 2.5, 4}
+        ] do
+      normal = BeamWeaver.Models.init_chat_model!("anthropic:" <> id)
+      cyber = BeamWeaver.Models.init_chat_model!("anthropic:" <> id, api_key: :cyber)
+      assert normal.profile == cyber.profile
+      cost = UsageCost.calculate(cyber.profile, usage)
+      normalized = BeamWeaver.Anthropic.Messages.usage_metadata(usage)
+      assert UsageCost.calculate(normal.profile, normalized) == cost
+      assert_in_delta cost.input_cost_details.uncached, 100 * input / 1_000_000, 1.0e-12
+      assert_in_delta cost.input_cost_details.cache_read, 50 * cached / 1_000_000, 1.0e-12
+      assert_in_delta cost.input_cost_details.cache_write_5m_tokens, 10 * five_min / 1_000_000, 1.0e-12
+      assert_in_delta cost.input_cost_details.cache_write_1h_tokens, 20 * one_hour / 1_000_000, 1.0e-12
+      assert_in_delta cost.output_cost, 10 * output / 1_000_000, 1.0e-12
+
+      assert_in_delta UsageCost.calculate(cyber.profile, usage, inference_geo: :us).total_cost,
+                      cost.total_cost * 1.1,
+                      1.0e-12
+    end
+  end
+
+  test "Anthropic pricing uses billed speed and batch tier, and only applies US pricing for a US routing constraint" do
+    {:ok, profile} = ProfileRegistry.fetch(:anthropic, "claude-mythos-5-2")
+    usage = %{"input_tokens" => 100, "output_tokens" => 10, "cache_read_input_tokens" => 50, "inference_geo" => "us"}
+    standard = UsageCost.calculate(profile, usage).total_cost
+    assert_in_delta standard, 0.00121, 1.0e-12
+
+    assert_in_delta UsageCost.calculate(profile, Map.put(usage, "speed", "fast"), inference_geo: :us).total_cost,
+                    standard * 2 * 1.1,
+                    1.0e-12
+
+    assert_in_delta UsageCost.calculate(profile, Map.put(usage, "service_tier", "batch")).total_cost,
+                    standard * 0.5,
+                    1.0e-12
+  end
+
+  test "serialized normalized Anthropic usage keeps cache details when compaction iterations are present" do
+    {:ok, profile} = ProfileRegistry.fetch(:anthropic, "claude-mythos-5-2")
+
+    usage = %{
+      "input_tokens" => 100,
+      "output_tokens" => 10,
+      "cache_read_input_tokens" => 50,
+      "iterations" => [%{"type" => "compaction", "input_tokens" => 1, "output_tokens" => 1}]
+    }
+
+    normalized = BeamWeaver.Anthropic.Messages.usage_metadata(usage)
+    persisted = normalized |> BeamWeaver.JSON.encode!() |> BeamWeaver.JSON.decode!()
+    assert UsageCost.calculate(profile, persisted) == UsageCost.calculate(profile, usage)
+  end
+
+  test "Daybreak selections use the rates of each named model" do
+    usage = %{input_tokens: 1000, cached_tokens: 250, output_tokens: 10}
+
+    for {id, input, cached, output} <- [
+          {"gpt-6.2-sol", 2.0, 0.1, 10.0},
+          {"gpt-6.2-astra", 8.0, 0.4, 40.0},
+          {"gpt-5.6-sol", 5.0, 0.5, 30.0},
+          {"gpt-5.6-cyber", 12.5, 1.25, 75.0},
+          {"gpt-6-cyber", 20.0, 2.0, 100.0}
+        ] do
+      {:ok, profile} = ProfileRegistry.fetch(:openai, id)
+      cost = UsageCost.calculate(profile, usage)
+      assert_in_delta cost.total_cost, (750 * input + 250 * cached + 10 * output) / 1_000_000, 1.0e-12
+    end
+
+    {:ok, sol} = ProfileRegistry.fetch(:openai, "gpt-5.6-sol")
+    assert_in_delta UsageCost.calculate(sol, %{input_tokens: 272_000}).total_cost, 1.36, 1.0e-12
+    assert_in_delta UsageCost.calculate(sol, %{input_tokens: 272_001}).total_cost, 2.72001, 1.0e-12
+
+    assert_in_delta UsageCost.calculate(sol, %{input_tokens: 1000}, at: ~U[2026-10-15 12:00:00Z]).total_cost,
+                    0.004,
+                    1.0e-12
+
+    {:ok, cyber} = ProfileRegistry.fetch(:openai, "gpt-6-cyber")
+
+    cost =
+      UsageCost.calculate(cyber, %{input_tokens: 300_000, cache_write_30m_tokens: 1000, cache_write_12h_tokens: 2000})
+
+    assert_in_delta cost.input_cost_details.cache_write_30m_tokens, 0.05, 1.0e-12
+    assert_in_delta cost.input_cost_details.cache_write_12h_tokens, 0.20, 1.0e-12
+  end
 
   @profile Profile.new(%{
              provider: :test,
@@ -245,10 +343,10 @@ defmodule BeamWeaver.Models.UsageCostTest do
     end
   end
 
-  test "Argon and Carbon use introductory and regular rates on either side of December 1" do
+  test "Carbon uses introductory and regular rates on either side of December 1" do
     usage = %{input_tokens: 1_000_000, output_tokens: 100_000, input_token_details: %{cache_read: 200_000}}
 
-    for id <- ["gemini-4-argon", "gemini-4-carbon"] do
+    for id <- ["gemini-4-carbon"] do
       assert {:ok, profile} = BeamWeaver.Models.ProfileRegistry.fetch(:google, id)
       assert_in_delta UsageCost.calculate(profile, usage, at: ~U[2026-11-30 23:59:59Z]).total_cost, 2.62, 1.0e-9
       assert_in_delta UsageCost.calculate(profile, usage, at: ~U[2026-12-01 00:00:00Z]).total_cost, 5.24, 1.0e-9

@@ -327,11 +327,13 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                                threshold_tokens: 272_000,
                                input_price_per_mtok: 40.00,
                                cached_input_price_per_mtok: 4.00,
-                               output_price_per_mtok: 150.00
+                               output_price_per_mtok: 150.00,
+                               cache_write_30m_price_per_mtok: 50.00,
+                               cache_write_12h_price_per_mtok: 100.00
                              },
                              cost_currency: "USD",
                              pricing_source_url: @pricing_source_url <> "#cyber-models",
-                             pricing_last_checked: "2026-11-12"
+                             pricing_last_checked: "2026-12-04"
                            }
                          })
                        )
@@ -430,15 +432,32 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     %{
       id: "gpt-5.6-sol",
       name: "GPT-5.6 Sol",
-      input: 4.00,
-      cached: 0.40,
-      output: 20.00,
+      max_input_tokens: 922_000,
+      max_context_tokens: 1_050_000,
+      input: 5.00,
+      cached: 0.50,
+      output: 30.00,
       extra: %{
-        promotional_pricing_through: "2026-11-30",
-        pricing_last_checked: "2026-11-19",
-        regular_input_price_per_mtok: 5.00,
-        regular_cached_input_price_per_mtok: 0.50,
-        regular_output_price_per_mtok: 30.00,
+        pricing_last_checked: "2026-12-04",
+        # Published calendar dates, at UTC day granularity for historical estimates.
+        pricing_history: [
+          %{
+            effective_at: "2026-08-21T00:00:00Z",
+            input_price_per_mtok: 4.00,
+            cached_input_price_per_mtok: 0.40,
+            output_price_per_mtok: 20.00,
+            cache_write_30m_price_per_mtok: 5.00,
+            cache_write_12h_price_per_mtok: 10.00
+          },
+          %{
+            effective_at: "2026-11-30T00:00:00Z",
+            input_price_per_mtok: 5.00,
+            cached_input_price_per_mtok: 0.50,
+            output_price_per_mtok: 30.00,
+            cache_write_30m_price_per_mtok: 6.25,
+            cache_write_12h_price_per_mtok: 12.50
+          }
+        ],
         higher_context_pricing_threshold_tokens: 272_000,
         higher_context_input_multiplier: 2.0,
         higher_context_output_multiplier: 1.5,
@@ -499,60 +518,40 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
       cached: 0.075,
       output: 4.50,
       efforts: [:none, :low, :medium, :high, :xhigh]
-    },
-    %{
-      id: "gpt-5.4-nano",
-      name: "GPT-5.4 nano",
-      max_input: 400_000,
-      input: 0.20,
-      cached: 0.02,
-      output: 1.25,
-      efforts: [:none, :low, :medium, :high, :xhigh]
-    },
-    %{
-      id: "gpt-5",
-      name: "GPT-5",
-      max_input: 400_000,
-      input: 1.25,
-      cached: 0.125,
-      output: 10.00,
-      efforts: [:minimal, :low, :medium, :high]
-    },
-    %{
-      id: "gpt-5-mini",
-      name: "GPT-5 mini",
-      max_input: 400_000,
-      input: 0.25,
-      cached: 0.025,
-      output: 2.00,
-      efforts: [:minimal, :low, :medium, :high]
-    },
-    %{
-      id: "gpt-5-nano",
-      name: "GPT-5 nano",
-      max_input: 400_000,
-      input: 0.05,
-      cached: 0.005,
-      output: 0.40,
-      efforts: [:minimal, :low, :medium, :high]
-    },
-    %{
-      id: "gpt-4.1",
-      name: "GPT-4.1",
-      max_input: 1_047_576,
-      max_output: 32_768,
-      input: 2.00,
-      cached: 0.50,
-      output: 8.00,
-      reasoning: false,
-      efforts: []
     }
   ]
+
+  @gpt_56_cyber_profile Profile.new(
+                          Map.merge(@openai_profile, %{
+                            id: "gpt-5.6-cyber",
+                            name: "GPT-5.6 Cyber",
+                            max_context_tokens: 400_000,
+                            max_input_tokens: 272_000,
+                            max_output_tokens: 128_000,
+                            chat_completions_api: false,
+                            temperature: false,
+                            supported_params: @astra_responses_params,
+                            supported_params_by_api: %{responses: @astra_responses_params, chat_completions: []},
+                            extra: %{
+                              availability: :trusted_access,
+                              access_program: :daybreak_red,
+                              input_price_per_mtok: 12.50,
+                              cached_input_price_per_mtok: 1.25,
+                              output_price_per_mtok: 75.00,
+                              cache_write_30m_price_per_mtok: 15.625,
+                              cache_write_12h_price_per_mtok: 31.25,
+                              cost_currency: "USD",
+                              pricing_source_url: @pricing_source_url,
+                              pricing_last_checked: "2026-12-04"
+                            }
+                          })
+                        )
 
   @openai_frontier_ids MapSet.new(
                          [
                            @openai_astra_profile.id,
                            @gpt_6_cyber_profile.id,
+                           @gpt_56_cyber_profile.id,
                            @gpt_6_rosalind_profile.id,
                            @gpt_62_astra_law_profile.id
                          ] ++
@@ -586,7 +585,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                                   responses: Params.responses(),
                                   chat_completions: Params.chat_completions()
                                 },
-                                max_input_tokens: 1_050_000,
+                                max_input_tokens: Map.get(spec, :max_input_tokens, 1_050_000),
+                                max_context_tokens: Map.get(spec, :max_context_tokens),
                                 reasoning_effort_default: :medium,
                                 reasoning_effort_levels: [:none, :low, :medium, :high, :xhigh, :max],
                                 extra:
@@ -715,6 +715,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
   }
 
   @openai_scheduled_models %{
+    "gpt-5.4-nano-2026-03-17" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-luna"},
     "gpt-4o" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
     "gpt-4o-2024-08-06" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
     "gpt-4o-2024-11-20" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
@@ -724,21 +725,21 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     "gpt-4.1-2025-04-14" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
     "gpt-4.1-mini" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
     "gpt-4.1-mini-2025-04-14" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
-    "gpt-5.3-codex" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-sol"},
-    "gpt-5.1" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-sol"},
+    "gpt-5.3-codex" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"},
+    "gpt-5.1" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"},
     "gpt-5.4-nano" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-luna"},
-    "gpt-5" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "gpt-5-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "gpt-5-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "gpt-5-pro-2025-10-06" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "o3" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "o3-2025-04-16" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "o3-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "o3-pro-2025-06-10" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-sol"},
-    "gpt-5-mini" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-terra"},
-    "gpt-5-mini-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-terra"},
-    "gpt-5-nano" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-luna"},
-    "gpt-5-nano-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-5.6-luna"},
+    "gpt-5" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-pro-2025-10-06" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-2025-04-16" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-pro-2025-06-10" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-mini" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
+    "gpt-5-mini-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
+    "gpt-5-nano" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
+    "gpt-5-nano-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
     "gpt-3.5-turbo" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
     "gpt-3.5-turbo-0125" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
     "o4-mini" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
@@ -763,6 +764,14 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     "gpt-5.6" => "gpt-5.6-sol"
   }
 
+  @daybreak_blue_models ~w(gpt-6.2-astra gpt-6.2-sol gpt-6.1-sol gpt-6.1-terra gpt-6-astra gpt-6-sol
+                           gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna)
+  @deprecated_daybreak_models %{
+    "gpt-daybreak-blue-latest" => %{replacement: "gpt-6-sol"},
+    "gpt-daybreak-red-latest" => %{replacement: "gpt-5.6-cyber"},
+    "gpt-5.5-cyber-preview" => %{replacement: "gpt-5.6-cyber", shutdown_date: "2027-02-01"}
+  }
+
   @openai_non_frontier_replacements %{
     "gpt-5.3-codex" => "gpt-5.5",
     "gpt-5.2-codex" => "gpt-5.5",
@@ -782,6 +791,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
   @profiles %{
               {:openai, @openai_astra_profile.id} => @openai_astra_profile,
               {:openai, @gpt_6_cyber_profile.id} => @gpt_6_cyber_profile,
+              {:openai, @gpt_56_cyber_profile.id} => @gpt_56_cyber_profile,
               {:openai, @gpt_6_rosalind_profile.id} => @gpt_6_rosalind_profile,
               {:openai, @gpt_62_astra_law_profile.id} => @gpt_62_astra_law_profile
             }
@@ -848,36 +858,35 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                   extra
                 end
 
+              extra =
+                if profile.id in @daybreak_blue_models, do: Map.put(extra, :access_program, :daybreak_blue), else: extra
+
               profile = %{profile | extra: extra}
-
-              profile =
-                case @openai_scheduled_models[profile.id] do
-                  nil ->
-                    profile
-
-                  lifecycle ->
-                    %{
-                      profile
-                      | status: :deprecated,
-                        last_updated: "2026-10-19",
-                        extra:
-                          Map.merge(extra, %{
-                            scheduled_shutdown_date: lifecycle.shutdown_date,
-                            recommended_replacement: lifecycle.replacement,
-                            lifecycle_source_url: "https://developers.openai.com/api/docs/deprecations"
-                          })
-                    }
-                end
 
               {key, profile}
             end)
+  @unavailable_models @openai_scheduled_models
+                      |> Map.merge(@openai_retired_models)
+                      |> Map.merge(@deprecated_daybreak_models)
+
   def profiles, do: Map.values(@profiles)
+
+  @doc false
+  def validate_model(model) when is_map_key(@unavailable_models, model),
+    do:
+      ProfileRegistry.deprecated_error(
+        :openai,
+        model,
+        "OpenAI model is deprecated or retired",
+        @unavailable_models[model]
+      )
+
+  def validate_model(_model), do: :ok
+
+  def resolve(model) when is_map_key(@unavailable_models, model), do: validate_model(model)
 
   def resolve(model) do
     cond do
-      metadata = @openai_retired_models[model] ->
-        ProfileRegistry.deprecated_error(:openai, model, "OpenAI model has been retired", metadata)
-
       model == "text-embedding-ada-002" ->
         {:error,
          Error.new(:unsupported_model, "OpenAI embedding model is not in the supported set", %{

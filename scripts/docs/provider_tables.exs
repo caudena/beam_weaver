@@ -15,6 +15,7 @@ defmodule BeamWeaver.Docs.ProviderTables do
     moonshot: "Moonshot (Kimi)",
     zai: "Z.ai",
     deepseek: "DeepSeek",
+    subq: "SubQ",
     typesafe: "TypeSafe"
   ]
 

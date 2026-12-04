@@ -37,7 +37,7 @@
           "role": "user"
         }
       ],
-      "model": "kimi-k2.6",
+      "model": "kimi-k3.1-pro",
       "stream": true,
       "stream_options": {
         "include_usage": true

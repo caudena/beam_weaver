@@ -10,6 +10,7 @@ defmodule BeamWeaver.Provider.Streaming do
   alias BeamWeaver.Transport.Response
 
   @type error_decoder :: (Transport.result() -> {:ok, term()} | {:error, term()})
+  @type collected_decoder :: error_decoder() | (Transport.result(), [map()] -> {:ok, term()} | {:error, term()})
   @type parser ::
           ([map()] -> [term()])
           | ([map()], term() -> {[term()], term()})
@@ -39,16 +40,24 @@ defmodule BeamWeaver.Provider.Streaming do
             transport,
             request,
             transport_opts,
-            %{buffer: "", validation: StreamValidator.new(opts), parser: nil, failure: nil},
+            %{buffer: "", validation: StreamValidator.new(opts), parser: nil, failure: nil, done?: false},
             fn
               %{validation: %StreamValidator{error: nil}, failure: nil} = state, chunk ->
-                with {:ok, events, buffer} <- parse_chunk(state.buffer, chunk, opts),
+                with {:ok, {events, buffer, done?}} <- parse_chunk(state.buffer, chunk, opts),
                      {events, failure} = StreamFailure.split(events, provider),
                      {:ok, items, parser_state} <- parse_items(parser, events, state.parser),
                      {:ok, validation} <-
                        StreamValidator.push(state.validation, items, transport_bytes: byte_size(chunk)) do
                   Enum.each(items, sink)
-                  %{buffer: buffer, validation: validation, parser: parser_state, failure: failure}
+
+                  %{
+                    state
+                    | buffer: buffer,
+                      validation: validation,
+                      parser: parser_state,
+                      failure: failure,
+                      done?: state.done? or done?
+                  }
                 else
                   {:error, error} ->
                     {:error, _error, validation} = StreamValidator.reject(state.validation, error)
@@ -80,9 +89,14 @@ defmodule BeamWeaver.Provider.Streaming do
     )
   end
 
-  @spec collect(module(), Request.t(), keyword(), error_decoder(), keyword()) ::
+  @spec collect(module(), Request.t(), keyword(), collected_decoder(), keyword()) ::
           {:ok, term()} | {:error, term()}
-  def collect(transport, %Request{} = request, transport_opts, decoder, opts \\ []) do
+  def collect(transport, request, transport_opts, decoder, opts \\ [])
+
+  def collect(transport, request, transport_opts, decoder, opts) when is_function(decoder, 1),
+    do: collect(transport, request, transport_opts, fn result, _events -> decoder.(result) end, opts)
+
+  def collect(transport, %Request{} = request, transport_opts, decoder, opts) when is_function(decoder, 2) do
     maximum = Keyword.get(transport_opts, :max_response_bytes, 16 * 1024 * 1024)
 
     result =
@@ -105,16 +119,21 @@ defmodule BeamWeaver.Provider.Streaming do
           |> Enum.reverse()
           |> IO.iodata_to_binary()
 
-        case body |> SSE.events() |> StreamFailure.split(Keyword.get(opts, :provider)) do
-          {_events, nil} -> decoder.({:ok, %{response | body: body}})
-          {_events, failure} -> decoder.({:ok, failed_response(response, failure)})
+        {events, _buffer, done?} = SSE.decode_chunk("", body <> "\n\n")
+
+        case StreamFailure.split(events, Keyword.get(opts, :provider)) do
+          {events, nil} ->
+            with :ok <- check_done(done?, opts), do: decoder.({:ok, %{response | body: body}}, events)
+
+          {_events, failure} ->
+            decoder.({:ok, failed_response(response, failure)}, [])
         end
 
       {:ok, %Response{} = response, _state} ->
-        decoder.({:ok, response})
+        decoder.({:ok, response}, [])
 
       {:error, error, _state} ->
-        decoder.({:error, error})
+        decoder.({:error, error}, [])
     end
   end
 
@@ -126,10 +145,14 @@ defmodule BeamWeaver.Provider.Streaming do
 
   defp close_sse(state, response, sink, opts, parser, error_decoder) do
     with :ok <- StreamValidator.finish(state.validation),
-         {:ok, events, _buffer} <- parse_chunk(state.buffer, "\n\n", opts) do
+         {:ok, {events, _buffer, done?}} <- parse_chunk(state.buffer, "\n\n", opts) do
       case StreamFailure.split(events, Keyword.get(opts, :provider)) do
-        {events, nil} -> complete_sse(events, state, response, sink, opts, parser)
-        {_events, failure} -> fail_sse(failure, response, opts, error_decoder)
+        {events, nil} ->
+          with :ok <- check_done(state.done? or done?, opts),
+               do: complete_sse(events, state, response, sink, opts, parser)
+
+        {_events, failure} ->
+          fail_sse(failure, response, opts, error_decoder)
       end
     end
   end
@@ -167,11 +190,22 @@ defmodule BeamWeaver.Provider.Streaming do
   end
 
   defp parse_chunk(buffer, chunk, opts) do
-    {events, buffer} = SSE.process_chunk(buffer, chunk, strict: Keyword.get(opts, :strict_sse, false))
-    {:ok, events, buffer}
+    {:ok, SSE.decode_chunk(buffer, chunk, strict: opts[:strict_sse])}
   rescue
     exception -> {:error, BeamWeaver.Core.Error.new(:invalid_provider_stream, Exception.message(exception))}
   end
+
+  defp check_done(false, opts) do
+    if opts[:require_sse_done],
+      do:
+        {:error,
+         BeamWeaver.Core.Error.new(:invalid_provider_stream, "provider closed the chat stream before [DONE]", %{
+           provider: opts[:provider]
+         })},
+      else: :ok
+  end
+
+  defp check_done(true, _opts), do: :ok
 
   defp parse_items(parser, events, state) do
     if is_function(parser, 2) do

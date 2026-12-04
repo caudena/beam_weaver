@@ -12,7 +12,10 @@ defmodule BeamWeaver.Provider.ChatModel.Options do
   def profile_option(opts, provider, model) do
     case Keyword.fetch(opts, :profile) do
       {:ok, profile} ->
-        Profile.new(profile)
+        case ProfileRegistry.validate_model(provider, model) do
+          :ok -> Profile.new(profile)
+          {:error, error} -> raise ArgumentError, profile_error_message(error)
+        end
 
       :error ->
         case ProfileRegistry.fetch(provider, model) do

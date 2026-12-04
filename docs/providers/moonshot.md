@@ -33,11 +33,8 @@ and whole-run timeouts. Preserve full returned messages for subsequent tool roun
 
 ## Model-specific behavior
 
-| Family | Thinking and tools |
-| --- | --- |
-| K2.6 | Thinking can be enabled/disabled; forced/named tools require thinking off |
-| K2.7 Code | Thinking remains enabled; forced tool choice is unavailable |
-| K3 series | Always reasons; `reasoning_effort:` accepts `:low`, `:high`, or `:max` (default); supports required tool choice and dynamic tools |
+K3 always reasons. Set `reasoning_effort:` to `:low`, `:high` or `:max`
+(the default). It supports required tool choice and dynamic tool loading.
 
 Sampling values are fixed for these profiles; unsupported temperature/top-p
 values fail locally. `max_tokens:` maps to the native completion budget.
@@ -88,15 +85,11 @@ messages = [Message.user("Call delivery_day for A-1001."), BeamWeaver.Moonshot.T
 "Thursday" = Message.text(result)
 ```
 
-K2 models reject this dynamic declaration mechanism. Use ordinary
-agent tools for a static tool set. The native `$web_search` helper has a
-restricted K2.6 nonthinking contract and is not an agent-managed search tool;
-do not assume adding it gives an agent a working web-search executor.
+Use ordinary agent tools for a static tool set. Hosted web search uses the Responses API.
 
 ## Structured output and caching
 
-K3 and K2.7 Code use JSON Schema response formats. K2.6 uses JSON-object mode
-with schema instructions and local checks. The schema-tool strategy can force
+K3 uses JSON Schema response formats. The schema-tool strategy can force
 a call only where the model permits it. See
 [Structured Output](../structured_output.md) for the validation boundary.
 
@@ -138,9 +131,6 @@ not an unlimited allowance.
 
 | Model | Input / output tokens | Operations and capabilities |
 | --- | --- | --- |
-| `moonshot:kimi-k2.6` | 262,144 / — | chat; text, image, video; tools; structured output; reasoning |
-| `moonshot:kimi-k2.7-code` | 262,144 / — | chat; text, image, video; tools; structured output; reasoning |
-| `moonshot:kimi-k2.7-code-highspeed` | 262,144 / — | chat; text, image, video; tools; structured output; reasoning |
 | `moonshot:kimi-k3` | 1,048,576 / 1,048,576 | chat; text, image, video; tools; structured output; reasoning |
 | `moonshot:kimi-k3.1-pro` | 1,048,576 / 1,048,576 | chat; text, image, video; tools; structured output; reasoning |
 | `moonshot:kimi-k3.1-pro-highspeed` | 1,048,576 / 1,048,576 | chat; text, image, video; tools; structured output; reasoning |
@@ -154,9 +144,8 @@ K3.1 Pro is the default. Its input, cached input, and output rates are
 $2, $0.20, and $10 per million tokens. Highspeed costs $4, $0.20, and $20.
 Cache writes cost $2/$4 for Pro and $4/$8 for Highspeed at 5-minute and
 1-hour retention respectively. Both models have a 1,048,576-token window.
-K2 models are limited to existing accounts and scheduled for retirement
-in late December 2026. K3 series models always use thinking, so remove
-K2's thinking toggle when migrating. [Kimi pricing](https://platform.kimi.ai/docs/pricing/chat) · [Model lifecycle](https://platform.kimi.ai/docs/models)
+K2.6 and K2.7 are excluded from BeamWeaver during their provider phaseout.
+Choose a K3 model and remove the K2 thinking toggle when migrating. [Kimi model lifecycle](https://platform.kimi.ai/docs/models)
 
 ## Further reading
 

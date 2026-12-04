@@ -279,7 +279,7 @@ defmodule BeamWeaver.OpenAI.Client do
 
   @doc false
   def collect_chat_completion(http, body, opts, config \\ ResponseDecoder.config()) do
-    HTTPClient.collect_sse(http, body, opts, &ResponseDecoder.chat_completions_stream_response(&1, opts, config))
+    HTTPClient.collect_sse(http, body, opts, &ResponseDecoder.chat_completions_stream_response(&1, opts, config, &2))
   end
 
   @doc false
@@ -296,7 +296,7 @@ defmodule BeamWeaver.OpenAI.Client do
       http,
       body,
       Keyword.put(opts, :parser_finalizer, finish),
-      &chat_completions_typed_events/2,
+      &chat_completions_typed_events(&1, &2, config.provider),
       &ResponseDecoder.stream_error(&1, config)
     )
   end
@@ -320,8 +320,11 @@ defmodule BeamWeaver.OpenAI.Client do
 
   # Parses a batch of a live Chat Completions stream, holding its `Done`
   # events back for the complete reply that ends the stream.
-  defp chat_completions_typed_events(events, state),
-    do: events |> Streaming.typed_events() |> OpenAICompatibleStreaming.hold_events(events, state)
+  defp chat_completions_typed_events(events, state, provider),
+    do:
+      events
+      |> Streaming.Messages.typed_events(provider: provider)
+      |> OpenAICompatibleStreaming.hold_completion(events, state, provider)
 
   defp get(client, path, opts) do
     client

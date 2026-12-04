@@ -26,23 +26,7 @@ defmodule BeamWeaver.Moonshot.Options do
     tool_choice_when_thinking: ["auto", "none", "required"]
   }
 
-  @kimi_model_policies Map.merge(Map.new(Profiles.k3_models(), &{&1, @k3_policy}), %{
-                         "kimi-k2.7-code" => %{
-                           thinking: :enabled_only,
-                           reasoning_efforts: [],
-                           tool_choice_when_thinking: ["auto", "none"]
-                         },
-                         "kimi-k2.7-code-highspeed" => %{
-                           thinking: :enabled_only,
-                           reasoning_efforts: [],
-                           tool_choice_when_thinking: ["auto", "none"]
-                         },
-                         "kimi-k2.6" => %{
-                           thinking: :toggle,
-                           reasoning_efforts: [],
-                           tool_choice_when_thinking: ["auto", "none"]
-                         }
-                       })
+  @kimi_model_policies Map.new(Profiles.k3_models(), &{&1, @k3_policy})
 
   # `extra_body` can't replace these: the client sets them for the call.
   @reserved_body_fields ["model", "messages", "stream"]
@@ -50,7 +34,8 @@ defmodule BeamWeaver.Moonshot.Options do
   @spec to_body(term(), [BeamWeaver.Core.Message.t()], keyword()) ::
           {:ok, map()} | {:error, Error.t()}
   def to_body(model, messages, opts) do
-    with :ok <- validate_profile_params(model, opts),
+    with :ok <- Profiles.validate_model(option(model, opts, :model)),
+         :ok <- validate_profile_params(model, opts),
          {:ok, moonshot_messages} <- Messages.to_chat_messages(messages),
          {:ok, response_format, instruction} <- response_format(model, opts),
          moonshot_messages = JsonObjectFormat.inject_instruction(moonshot_messages, instruction),
@@ -63,20 +48,7 @@ defmodule BeamWeaver.Moonshot.Options do
   end
 
   @doc false
-  # Kimi K2 models take `tool_choice: "required"` only with thinking disabled.
-  def forced_tool_choice?(model, opts) do
-    case Map.fetch(@kimi_model_policies, option(model, opts, :model)) do
-      {:ok, policy} ->
-        "required" in policy.tool_choice_when_thinking or
-          (policy.thinking == :toggle and thinking_type(normalize_value(option(model, opts, :thinking))) == "disabled")
-
-      :error ->
-        true
-    end
-  end
-
-  defp thinking_type(%{"type" => type}), do: type
-  defp thinking_type(_thinking), do: nil
+  def forced_tool_choice?(_model, _opts), do: true
 
   defp build_body(model, messages, response_format, opts) do
     model_name = option(model, opts, :model)
@@ -124,7 +96,7 @@ defmodule BeamWeaver.Moonshot.Options do
   end
 
   # Returns the wire format and, for a model that ignores JSON Schema
-  # formats (the profile's `json_mode_only`, such as Kimi K2.6), the system
+  # formats (the profile's `json_mode_only`), the system
   # instruction that carries the schema with JSON mode instead.
   defp response_format(model, opts) do
     format = option(model, opts, :response_format) || option(model, opts, :structured_output)
@@ -242,36 +214,6 @@ defmodule BeamWeaver.Moonshot.Options do
           param: :thinking,
           value: value,
           supported: []
-        )
-    end
-  end
-
-  defp validate_kimi_thinking(%{"model" => model_name} = body, %{thinking: :enabled_only}) do
-    case get_in(body, ["thinking", "type"]) do
-      type when type in [nil, "enabled"] ->
-        :ok
-
-      value ->
-        error(:unsupported_model_param, "Moonshot Kimi model requires thinking mode",
-          model: model_name,
-          param: :thinking,
-          value: %{"type" => value},
-          supported: [%{"type" => "enabled"}]
-        )
-    end
-  end
-
-  defp validate_kimi_thinking(%{"model" => model_name} = body, %{thinking: :toggle}) do
-    case get_in(body, ["thinking", "type"]) do
-      type when type in [nil, "enabled", "disabled"] ->
-        :ok
-
-      value ->
-        error(:unsupported_model_param, "Moonshot Kimi model received unsupported thinking mode",
-          model: model_name,
-          param: :thinking,
-          value: %{"type" => value},
-          supported: [%{"type" => "enabled"}, %{"type" => "disabled"}]
         )
     end
   end

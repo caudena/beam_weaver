@@ -106,19 +106,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
     sampling_controls: :fixed
   }
 
-  @thinking_toggle_extra %{
-    built_in_tools: ["$web_search"],
-    thinking_modes: [:enabled, :disabled],
-    web_search_requires_thinking_disabled: true
-  }
-
-  @thinking_required_extra %{
-    thinking_modes: [:enabled],
-    non_thinking_mode: false,
-    tool_choice_when_thinking: ["auto", "none"],
-    web_search_supported: false
-  }
-
   @k3_extra %{
     thinking_always_enabled: true,
     dynamic_tool_loading: true,
@@ -176,64 +163,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
                    )}
                 end)
 
-  @profiles [
-              {"kimi-k2.7-code",
-               %{
-                 id: "kimi-k2.7-code",
-                 name: "Kimi K2.7 Code",
-                 extra:
-                   Map.merge(@base_extra, @thinking_required_extra)
-                   |> Map.merge(%{
-                     model_category: :coding,
-                     pricing_source_url: "https://platform.kimi.ai/docs/pricing/chat-k27-code",
-                     input_cache_hit_price_per_mtok: 0.19,
-                     input_cache_miss_price_per_mtok: 0.95,
-                     output_price_per_mtok: 4.00
-                   })
-               }},
-              {"kimi-k2.7-code-highspeed",
-               %{
-                 id: "kimi-k2.7-code-highspeed",
-                 name: "Kimi K2.7 Code HighSpeed",
-                 extra:
-                   Map.merge(@base_extra, @thinking_required_extra)
-                   |> Map.merge(%{
-                     model_category: :coding,
-                     highspeed: true,
-                     same_model_as: "kimi-k2.7-code",
-                     pricing_source_url: "https://platform.kimi.ai/docs/pricing/chat-k27-code",
-                     output_speed_tokens_per_second: 180,
-                     short_context_output_speed_tokens_per_second: 260,
-                     input_cache_hit_price_per_mtok: 0.38,
-                     input_cache_miss_price_per_mtok: 1.90,
-                     output_price_per_mtok: 8.00
-                   })
-               }},
-              {"kimi-k2.6",
-               %{
-                 id: "kimi-k2.6",
-                 name: "Kimi K2.6",
-                 release_date: "2026-05-25",
-                 extra:
-                   Map.merge(@base_extra, @thinking_toggle_extra)
-                   |> Map.merge(%{
-                     json_mode_only: true,
-                     pricing_source_url: "https://platform.kimi.ai/docs/pricing/chat-k26",
-                     input_cache_hit_price_per_mtok: 0.16,
-                     input_cache_miss_price_per_mtok: 0.95,
-                     output_price_per_mtok: 4.00,
-                     batch_input_cache_hit_price_per_mtok: 0.10,
-                     batch_input_cache_miss_price_per_mtok: 0.57,
-                     batch_output_price_per_mtok: 2.40
-                   })
-               }}
-            ]
-            |> Map.new(fn {id, profile} ->
-              {{:moonshot, id}, Profile.new(Map.merge(@base_profile, profile))}
-            end)
-            |> Map.merge(@k3_profiles)
-
-  @profiles Map.new(@profiles, fn {key, profile} ->
+  @profiles Map.new(@k3_profiles, fn {key, profile} ->
               extra =
                 profile.extra
                 |> Map.put(:input_price_per_mtok, profile.extra.input_cache_miss_price_per_mtok)
@@ -246,32 +176,28 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
                 })
                 |> Map.put(:tool_pricing_source_url, "https://platform.kimi.ai/docs/pricing/websearch")
 
-              profile =
-                if profile.id in @k2_models do
-                  extra =
-                    Map.merge(extra, %{
-                      existing_accounts_only_since: "2026-10-31",
-                      retirement_window: "late December 2026",
-                      recommended_replacement: @default_model
-                    })
-
-                  %{profile | status: :deprecated, extra: extra}
-                else
-                  %{profile | extra: extra}
-                end
-
-              {key, profile}
+              {key, %{profile | extra: extra}}
             end)
+
+  @unavailable_models Map.merge(@moonshot_deprecated_models, Map.new(@k2_models, &{&1, %{replacement: @default_model}}))
 
   def default_model, do: @default_model
   def k3_models, do: @k3_models
   def k3_model?(model), do: model in @k3_models
   def profiles, do: Map.values(@profiles)
 
+  def validate_model(model) when is_map_key(@unavailable_models, model),
+    do:
+      ProfileRegistry.deprecated_error(
+        :moonshot,
+        model,
+        "Moonshot model is deprecated or discontinued",
+        @unavailable_models[model]
+      )
+
+  def validate_model(_model), do: :ok
+
   def resolve(model) do
-    case @moonshot_deprecated_models[model] do
-      nil -> ProfileRegistry.fetch_or_fallback(@profiles, :moonshot, model)
-      metadata -> ProfileRegistry.deprecated_error(:moonshot, model, "Moonshot/Kimi model is discontinued", metadata)
-    end
+    with :ok <- validate_model(model), do: ProfileRegistry.fetch_or_fallback(@profiles, :moonshot, model)
   end
 end

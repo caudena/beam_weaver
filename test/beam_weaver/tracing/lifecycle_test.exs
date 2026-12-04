@@ -346,7 +346,7 @@ defmodule BeamWeaver.Tracing.LifecycleTest do
       },
       {
         Moonshot.ChatModel.new(
-          model: "kimi-k2.6",
+          model: "kimi-k3.1-pro",
           api_key: "moonshot-nope",
           stream_usage: false,
           prompt_cache_key: "cache-1"
@@ -477,7 +477,7 @@ defmodule BeamWeaver.Tracing.LifecycleTest do
   end
 
   test "OpenAI model traces expose preview search type and reasoning price class" do
-    for {model_id, reasoning?} <- [{"gpt-4.1", false}, {"gpt-6-luna", true}] do
+    for {model_id, reasoning?} <- [{"compatible-chat-model", false}, {"gpt-6-luna", true}] do
       {:ok, model} = BeamWeaver.Models.init_chat_model("openai:" <> model_id, api_key: "test")
 
       assert {:ok, %Message{}} =

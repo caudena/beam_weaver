@@ -41,4 +41,11 @@ defmodule BeamWeaver.Provider.SSETest do
   test "events ignores invalid leftover buffers" do
     assert SSE.events("data: {not-json") == []
   end
+
+  test "only a wire terminator sets the completion flag across split frames" do
+    assert {[%{"data" => "[DONE]"}], "data: [DO", false} =
+             SSE.decode_chunk("", "data: \"[DONE]\"\r\n\r\ndata: [DO")
+
+    assert {[], "", true} = SSE.decode_chunk("data: [DO", "NE]\r\n\r\n")
+  end
 end
