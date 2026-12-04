@@ -38,10 +38,7 @@ if config_env() != :test do
          :anthropic,
          Keyword.merge(
            Application.get_env(:beam_weaver, :anthropic, []),
-           compact.(
-             api_key: non_blank.("ANTHROPIC_API_KEY"),
-             cyber_api_key: non_blank.("ANTHROPIC_CYBER_API_KEY")
-           )
+           compact.(api_key: non_blank.("ANTHROPIC_API_KEY"))
          )
 
   config :beam_weaver,

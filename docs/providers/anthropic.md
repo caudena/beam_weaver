@@ -8,9 +8,7 @@ answers, caching, token counting and supported compaction requests.
 
 ```elixir
 import Config
-config :beam_weaver, :anthropic,
-  api_key: System.get_env("ANTHROPIC_API_KEY"),
-  cyber_api_key: System.get_env("ANTHROPIC_CYBER_API_KEY")
+config :beam_weaver, :anthropic, api_key: System.fetch_env!("ANTHROPIC_API_KEY")
 ```
 
 Save configuration in your runtime file, then run:
@@ -28,12 +26,9 @@ the provider's maximum output is usually excessive for a short application task.
 
 ## Cyber Verification Program
 
-Use the native Claude model ID and select the approved workspace credential
-explicitly. For example, `BeamWeaver.Models.init_chat_model!("anthropic:claude-mythos-5-2", api_key: :cyber)`
-uses the `cyber_api_key` configured above. The same selection works with
-`BeamWeaver.Anthropic.Client.new/1` and as a per-call `api_key:` override.
-Omitting the option uses the ordinary Anthropic credential. Selecting
-`:cyber` with no Cyber key configured returns `:missing_api_key` on invocation.
+Use your configured `ANTHROPIC_API_KEY` for every Claude model your workspace
+can access. Select a Cyber model by its native ID, for example
+`BeamWeaver.Models.init_chat_model!("anthropic:claude-mythos-5-2")`.
 
 | Model family | Native IDs in the current program |
 | --- | --- |
@@ -48,13 +43,12 @@ The workspace's program tier is managed in Claude Console. Anthropic also
 documents a December 15, 2026 change to credentials permitted for Defense
 Access. [Anthropic Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
 
-To recheck the four IDs through BeamWeaver, export `ANTHROPIC_CYBER_API_KEY`
+To recheck the four IDs through BeamWeaver, export `ANTHROPIC_API_KEY` for an approved workspace
 and run `mix test --only anthropic_cyber_live test/beam_weaver/anthropic/cyber_live_test.exs`.
 
 ### Cyber workspace pricing
 
-Anthropic publishes one direct Messages API token schedule per model. Selecting
-`api_key: :cyber` uses that model's ordinary rates. Mythos 5.2 and 5.1 have
+Anthropic publishes one direct Messages API token schedule per model. Mythos 5.2 and 5.1 have
 the same token prices as Fable 5.2 and 5.1 respectively. The table shows
 global Standard USD per million tokens, including the earlier program models,
 as checked on December 4, 2026. [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview) · [Mythos 5.1](https://platform.claude.com/docs/en/models/mythos-5-1/overview)

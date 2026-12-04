@@ -540,6 +540,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                               output_price_per_mtok: 75.00,
                               cache_write_30m_price_per_mtok: 15.625,
                               cache_write_12h_price_per_mtok: 31.25,
+                              higher_context_pricing_threshold_tokens: 272_000,
+                              higher_context_input_multiplier: 2.0,
+                              higher_context_output_multiplier: 1.5,
                               cost_currency: "USD",
                               pricing_source_url: @pricing_source_url,
                               pricing_last_checked: "2026-12-04"

@@ -235,6 +235,7 @@ defmodule BeamWeaver.Provider.Response do
       input_token_details: input_details,
       output_token_details: output_details,
       service_tier: Map.get(usage, :service_tier) || metadata_value(response_metadata, :service_tier),
+      speed: Map.get(usage, :speed) || metadata_value(response_metadata, :speed),
       inference_geo: Map.get(usage, :inference_geo) || metadata_value(response_metadata, :inference_geo),
       server_tool_use:
         hosted_usage_counts(raw_message_usage, response_metadata, :server_tool_use, [
