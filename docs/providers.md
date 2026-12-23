@@ -25,15 +25,15 @@ true = byte_size(BeamWeaver.Core.Message.text(reply)) > 0
 
 | Provider | Model IDs | Chat capabilities |
 | --- | --- | --- |
-| [OpenAI](providers/openai.md) (`openai:`) | 19 chat, 1 decision, 2 embedding, 2 image | Tools: 17 of 19; structured output: 17 of 19; reasoning: all; images: 17 of 19 |
-| [Anthropic](providers/anthropic.md) (`anthropic:`) | 17 chat | Tools: all; structured output: 16 of 17; reasoning: all; images: all |
-| [Google Gemini](providers/google.md) (`google:`) | 9 chat, 1 decision | Tools: all; structured output: all; reasoning: all; images: all |
-| [xAI](providers/xai.md) (`xai:`) | 8 chat | Tools: all; structured output: all; reasoning: 7 of 8; images: all |
+| [OpenAI](providers/openai.md) (`openai:`) | 31 chat, 1 decision, 2 embedding, 6 image | Tools: 19 of 31; structured output: 19 of 31; reasoning: 30 of 31; images: 19 of 31 |
+| [Anthropic](providers/anthropic.md) (`anthropic:`) | 19 chat | Tools: all; structured output: 18 of 19; reasoning: all; images: all |
+| [Google Gemini](providers/google.md) (`google:`) | 10 chat, 2 decision | Tools: all; structured output: all; reasoning: all; images: all |
+| [xAI](providers/xai.md) (`xai:`) | 7 chat | Tools: all; structured output: all; reasoning: 6 of 7; images: all |
 | [Moonshot (Kimi)](providers/moonshot.md) (`moonshot:`) | 3 chat | Tools: all; structured output: all; reasoning: all; images: all |
-| [Z.ai](providers/zai.md) (`zai:`) | 9 chat | Tools: all; structured output: all; reasoning: all; images: 3 of 9 |
+| [Z.ai](providers/zai.md) (`zai:`) | 10 chat | Tools: all; structured output: all; reasoning: all; images: 4 of 10 |
 | [DeepSeek](providers/deepseek.md) (`deepseek:`) | 4 chat | Tools: all; structured output: all; reasoning: all; images: 3 of 4 |
-| [SubQ](providers/subq.md) (`subq:`) | 2 chat, 2 decision | Tools: all; structured output: all; reasoning: all; images: all |
-| [TypeSafe](providers/typesafe.md) (`typesafe:`) | 4 decision | Typed decisions; no chat model |
+| [SubQ](providers/subq.md) (`subq:`) | 3 chat, 2 decision | Tools: all; structured output: all; reasoning: all; images: all |
+| [TypeSafe](providers/typesafe.md) (`typesafe:`) | 5 decision | Typed decisions; no chat model |
 
 This table describes checked-in model profiles. Counts include aliases and
 snapshots; they are not distinct-model counts or a statement of your account's

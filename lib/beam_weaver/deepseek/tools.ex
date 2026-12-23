@@ -11,6 +11,8 @@ defmodule BeamWeaver.DeepSeek.Tools do
   @function_name ~r/^[A-Za-z0-9_-]{1,128}$/
   @max_tools 128
   @responses_tool_types ["function", "web_search"]
+  # Tools DeepSeek runs itself on V4.1 Flash, on both APIs.
+  @server_web_tools ["deepseek_web_search", "deepseek_read_url"]
 
   @doc "Builds an OpenAI-compatible function tool declaration."
   @spec function(term(), keyword()) :: map()
@@ -33,6 +35,29 @@ defmodule BeamWeaver.DeepSeek.Tools do
     |> Map.put("type", to_string(type))
   end
 
+  @doc """
+  Builds DeepSeek's web search tool, which V4.1 Flash runs itself on Chat
+  Completions and Responses. With thinking on, the model searches in several
+  steps before it answers.
+  """
+  @spec deepseek_web_search(keyword()) :: map()
+  def deepseek_web_search(opts \\ []), do: server_web_tool("deepseek_web_search", opts)
+
+  @doc """
+  Builds DeepSeek's page reader, which V4.1 Flash runs itself. It reads the
+  first ten distinct URLs of the last user message.
+  """
+  @spec deepseek_read_url(keyword()) :: map()
+  def deepseek_read_url(opts \\ []), do: server_web_tool("deepseek_read_url", opts)
+
+  @doc false
+  def server_web_tool?(%{"type" => type}), do: type in @server_web_tools
+  def server_web_tool?(%{type: type}), do: to_string(type) in @server_web_tools
+  def server_web_tool?(_tool), do: false
+
+  defp server_web_tool(type, opts),
+    do: opts |> BeamWeaver.MapShape.stringify_entries() |> Map.put("type", type)
+
   @doc "Builds a Responses apply_patch client declaration; the application executes the patch and returns its result."
   @spec apply_patch(keyword()) :: map()
   def apply_patch(opts \\ []), do: ToolCalling.custom("apply_patch", opts)
@@ -45,8 +70,10 @@ defmodule BeamWeaver.DeepSeek.Tools do
   # built-in tool of the Responses API, is an error instead of an exception.
   @doc false
   @spec render_chat_tool(term()) :: {:ok, map()} | {:error, Error.t()}
-  def render_chat_tool(tool) when is_map(tool) and not is_struct(tool),
-    do: tool |> BeamWeaver.MapShape.stringify_keys() |> ChatCompletions.Messages.Request.render_tool()
+  def render_chat_tool(tool) when is_map(tool) and not is_struct(tool) do
+    tool = BeamWeaver.MapShape.stringify_keys(tool)
+    if server_web_tool?(tool), do: {:ok, tool}, else: ChatCompletions.Messages.Request.render_tool(tool)
+  end
 
   def render_chat_tool(tool), do: {:ok, to_chat_tool(tool)}
 
@@ -114,12 +141,14 @@ defmodule BeamWeaver.DeepSeek.Tools do
        when is_map(function),
        do: validate_function(function, :chat_completions)
 
+  defp validate_tool(%{"type" => type}, :chat_completions) when type in @server_web_tools, do: :ok
+
   defp validate_tool(%{"type" => type}, :chat_completions) do
-    error(:unsupported_feature, "DeepSeek Chat Completions supports function tools only",
+    error(:unsupported_feature, "DeepSeek Chat Completions supports function tools and DeepSeek's web tools only",
       api: :chat_completions,
       feature: :tools,
       unsupported: [type],
-      supported: ["function"]
+      supported: ["function" | @server_web_tools]
     )
   end
 

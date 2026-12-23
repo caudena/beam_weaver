@@ -33,17 +33,19 @@ can access. Select a Cyber model by its native ID, for example
 | Model family | Native IDs in the current program |
 | --- | --- |
 | Mythos | `claude-mythos-5-2`, `claude-mythos-5-1` |
-| Opus | `claude-opus-5-5` |
-| Sonnet | `claude-sonnet-5-5` |
+| Opus | `claude-opus-5-6`, `claude-opus-5-5` |
+| Sonnet | `claude-sonnet-5-6`, `claude-sonnet-5-5` |
 
 These profiles expose `profile.extra[:access_program] == :cyber_verification`.
 Anthropic assigns access by workspace. An entry in the Models API establishes
 catalog visibility. A successful Messages call verifies inference for that ID.
-The workspace's program tier is managed in Claude Console. Anthropic also
-documents a December 15, 2026 change to credentials permitted for Defense
-Access. [Anthropic Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
+The workspace's program tier is managed in Claude Console, and the tier
+decides which credentials work. Red Team Access and Specialized Access need
+API keys turned off. Defense Access allows only API keys that expire within
+seven days until February 28, 2027, and no API keys after that date.
+[Anthropic Cyber Verification Program](https://support.claude.com/en/articles/14604842-cyber-verification-program)
 
-To recheck the four IDs through BeamWeaver, export `ANTHROPIC_API_KEY` for an approved workspace
+To recheck the six IDs through BeamWeaver, export `ANTHROPIC_API_KEY` for an approved workspace
 and run `mix test --only anthropic_cyber_live test/beam_weaver/anthropic/cyber_live_test.exs`.
 
 ### Cyber workspace pricing
@@ -51,23 +53,26 @@ and run `mix test --only anthropic_cyber_live test/beam_weaver/anthropic/cyber_l
 Anthropic publishes one direct Messages API token schedule per model. Mythos 5.2 and 5.1 have
 the same token prices as Fable 5.2 and 5.1 respectively. The table shows
 global Standard USD per million tokens, including the earlier program models,
-as checked on December 4, 2026. [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview) · [Mythos 5.1](https://platform.claude.com/docs/en/models/mythos-5-1/overview)
+as checked on December 23, 2026. [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview) · [Mythos 5.1](https://platform.claude.com/docs/en/models/mythos-5-1/overview)
 
 | Claude model | Uncached input | Output | Cache read | 5-minute write | 1-hour write |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Mythos 5.2 | $8 | $40 | $0.20 | $10 | $16 |
 | Mythos 5.1 | $10 | $50 | $0.25 | $12.50 | $20 |
-| Opus 5.5 | $4 | $20 | $0.20 | $5 | $8 |
-| Sonnet 5.5 | $2 | $10 | $0.10 | $2.50 | $4 |
+| Opus 5.6 and 5.5 | $4 | $20 | $0.20 | $5 | $8 |
+| Sonnet 5.6 and 5.5 | $2 | $10 | $0.10 | $2.50 | $4 |
 | Opus 5, 4.8 and 4.7 | $5 | $25 | $0.50 | $6.25 | $10 |
 | Sonnet 5 | $2 | $10 | $0.20 | $2.50 | $4 |
 
 `BeamWeaver.Models.UsageCost.calculate/3` accepts native Anthropic usage
 and normalized BeamWeaver usage. Use the profile of the model that served
 the reply. Cache reads and both write lifetimes are each charged once.
-The eight models above use standard token rates across the 1M context window.
-Batch usage receives the published 50% discount. Supported Fast mode
-requests use the delivered `usage.speed` and the model's Fast rate. Pass
+The ten models above use standard token rates across the 1M context window.
+Batch usage receives the published 50% discount. Fast mode runs on Fable 5.2,
+Mythos 5.2 and Opus 5.5, and as a research preview on Opus 5, where BeamWeaver
+adds the `fast-mode-2026-02-01` header for `speed: :fast`. Anthropic removed
+it from Opus 4.8, 4.7 and 4.6. An estimate uses the delivered `usage.speed`
+and the model's Fast rate. Pass
 `inference_geo: :us` to the calculator when the request or workspace
 required US-only routing (1.1×). Hosted tools and negotiated terms can affect
 the invoice. [Processing and caching rates](https://platform.claude.com/docs/en/about-claude/pricing)
@@ -111,6 +116,47 @@ end
 true = byte_size(result.messages |> List.last() |> BeamWeaver.Core.Message.text()) > 0
 ```
 
+To show progress while Claude thinks, stream with
+`thinking: %{type: :adaptive, display: :titles}`. Reasoning blocks then hold
+short status lines instead of a summary. BeamWeaver adds the beta header.
+[Thinking titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles)
+
+## Claude Opus 5.6 and Sonnet 5.6
+
+`anthropic:claude-opus-5-6` and `anthropic:claude-sonnet-5-6` cost the same as
+the 5.5 models and have the same 1,000,000-token context window and
+128,000-token output cap. Both always think, default to medium effort and take
+`tool_choice: :auto` or `:none`. Opus 5.6 needs 30-day data retention on your
+Anthropic organization unless Anthropic has approved zero retention for it.
+[What's new in Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6) ·
+[Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6)
+
+These models check that nothing before a returned thinking block has changed.
+An agent whose system prompt, tools or earlier messages change between model
+calls gets a 400 error that says the block is bound to a different
+conversation. Keep them the same for the whole conversation, or let Anthropic
+drop the affected blocks:
+
+```elixir
+{:ok, model} =
+  BeamWeaver.Models.init_chat_model("anthropic:claude-sonnet-5-6",
+    thinking: %{type: :adaptive, block_binding: %{prefix_mismatch_behavior: :drop_block}},
+    max_tokens: 2_048,
+    timeout: 120_000
+  )
+
+{:ok, reply} = ChatModel.invoke(model, "Reply with the word ready.")
+true = byte_size(Message.text(reply)) > 0
+```
+
+With structured output or strict tools, a reply can end without ever matching
+the schema (`schema_enforcement_failed`). BeamWeaver discards that reply, runs
+none of its tool calls and returns a retryable `:server_error`, which
+`ModelRetry` sends again.
+
+Fast mode for Opus 5.6 is offered only on Google Cloud, so the Claude API
+rejects `speed: :fast`. Batches stay at 128,000 output tokens.
+
 ## Claude Fable 5.2 and Mythos 5.2
 
 Use `anthropic:claude-fable-5-2` or `anthropic:claude-mythos-5-2`. Mythos 5.2
@@ -142,11 +188,21 @@ $4 and $20. Fast mode input and output cost $16 and $80.
 | `temperature:`, `top_p:`, `top_k:` | Only combinations accepted by the model |
 | `metadata:` | Anthropic's native opaque user_id field |
 | `betas:` | Additional beta headers; required supported-feature headers are added automatically |
+| `billing_policy:` | Linked billing: `:user_profile` bills the customer named by `user_profile_id:`, `:self` bills you |
+| `speed:` | `:fast` on the models that offer Fast mode |
 | `base_url:`, `endpoint:` | Native root or Messages endpoint override |
 
 Native metadata accepts user_id rather than arbitrary application fields.
 Use trace metadata for your own labels. Adaptive-model sampling and manual
-thinking-budget restrictions are validated before HTTP execution.
+thinking-budget restrictions are validated before HTTP execution. Claude 4.7
+and later models take `temperature` and `top_p` only at their defaults (`1`
+and `0.99`) and never both, and Claude 4.6 and later reject a conversation
+that ends with an assistant turn.
+
+`billing_policy:` adds the `user-profiles-billing-2026-10-01` header and is
+sent as Anthropic's `billing_policy` object. Linked billing requests
+authenticate as your operator service account.
+[Linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/link-and-bill-a-customer)
 
 ## API version and Message Threads
 
@@ -195,6 +251,12 @@ Hosted helpers include search/fetch, code execution, tool search, MCP toolsets
 and advisor declarations where the selected model supports them. Preserve
 server results unchanged for later requests.
 
+An MCP tool can return images when the request carries the
+`mcp-client-2026-11-21` header. Pass `betas: ["mcp-client-2026-11-21"]` and
+BeamWeaver sends it as the only MCP connector header, as Anthropic requires.
+Keep passing it while the conversation holds an `mcp_tool_result` with an
+image. [MCP connector](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector)
+
 Bash, text editor, memory and computer declarations are **client tools**.
 Your application must implement their execution loop. Computer use also
 requires display dimensions and a model-compatible tool revision; a declaration
@@ -204,6 +266,47 @@ are documented in `BeamWeaver.Anthropic.Tools`.
 For BeamWeaver-managed actions, use [Tools](../tools.md),
 [Filesystem](../filesystem.md) and [Sandboxes](../sandboxes.md).
 
+## Async tools
+
+A slow tool can answer right away and deliver its result later. Declare
+`BeamWeaver.Anthropic.Tools.wait/1` next to your tools, and answer the call
+with a tool message whose `status:` is `:running`. Claude keeps working and
+calls `wait` when it has nothing else to do. Answer that call when a result
+arrives, and send the late result in the same message under the original
+tool call ID:
+
+```elixir
+alias BeamWeaver.Anthropic.Tools
+alias BeamWeaver.Core.Message
+alias BeamWeaver.Core.Messages.ToolCall
+
+run_tests = %{name: "run_tests", description: "Runs the test suite.", input_schema: %{"type" => "object"}}
+model = BeamWeaver.Anthropic.ChatModel.new(model: "claude-opus-5-5")
+
+history = [
+  Message.user("Run the tests and summarize the failures."),
+  Message.assistant("", tool_calls: [%ToolCall{id: "toolu_01", name: "run_tests", args: %{}}]),
+  Message.tool("Started job 12. The tests are still running.", tool_call_id: "toolu_01", status: :running)
+]
+
+{:ok, body} =
+  BeamWeaver.Anthropic.ChatModel.request_body(model, history,
+    tools: [run_tests, Tools.wait(max_wait_seconds: 600)]
+  )
+
+[%{"status" => "running", "tool_use_id" => "toolu_01"}] = List.last(body["messages"])["content"]
+```
+
+A running result is sent with `status` and without `is_error`, which
+Anthropic does not accept together. Keep the wait tool in every later request
+of the conversation. Claude can end its turn while a call is still running,
+so a loop that stops at `end_turn` must still deliver the result. Async tools
+work with your own tools on Fable and Mythos 5 and later, Opus 4.8 and later,
+Sonnet 5 and later, and Haiku 5.5. BeamWeaver rejects the wait tool and
+running results on other models, a running result without the wait tool, and
+on-demand compaction of a conversation that holds a running result. Batches do
+not take them. [Async tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools)
+
 ## Structured output
 
 Use `response_schema` in an agent or direct `response_format:` with a supported
@@ -211,7 +314,9 @@ model. The request builder closes object schemas for the native contract while
 preserving optional fields. Local answer validation has a narrower scope than
 full JSON Schema; see [Structured Output](../structured_output.md).
 Some newer Claude models allow only auto/none tool choice, so schema-tool
-output cannot always be forced.
+output cannot always be forced. On the others a forced tool choice works with
+adaptive thinking, where the reply starts with the tool call, and is left out
+with manual extended thinking (`thinking: %{type: :enabled}`).
 
 ## Prompt caching
 
@@ -302,9 +407,11 @@ not an unlimited allowance.
 | `anthropic:claude-opus-4-8` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-opus-5-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `anthropic:claude-opus-5-6` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-sonnet-4-6` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-sonnet-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `anthropic:claude-sonnet-5-5` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `anthropic:claude-sonnet-5-6` | 1,000,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 
 
 Use Claude Sonnet 5.5 and Opus 5.5 in place of their 4.5 models.

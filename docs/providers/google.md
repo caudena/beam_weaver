@@ -30,7 +30,9 @@ provider state beyond display text.
 Carbon supports `thinking_level: :low`, `:medium`, or `:high` and
 defaults to `:medium`. Hydrogen (`google:gemini-4-hydrogen`) and Neon
 (`google:gemini-4-neon`) also support `:xhigh` and default to `:high`.
-Input, thinking, and output share a 1,048,576-token window. BeamWeaver follows
+Helium (`google:gemini-helium`), Hydrogen's successor since December 18,
+2026, adds `:minimal` to those levels. Input, thinking, and output share a
+1,048,576-token window. BeamWeaver follows
 continuation checkpoints automatically for ordinary invocations, collected
 responses, and text or typed streams. You receive one combined
 reply with all content, thought signatures, tool calls, and usage. The default
@@ -38,20 +40,35 @@ output budget is 65,536 tokens. For longer work, set `max_output_tokens:` up
 to the shared context limit minus your input. A `MAX_TOKENS` response ends
 generation at your requested budget. [Carbon model specification](https://aistudio.google.com/docs/models/gemini-4-carbon)
 
-These three models use implicit caching only. Their profiles reject
+These four models use implicit caching only. Their profiles reject
 `cached_content:`, thinking budgets, and sampling controls.
 
 | API model | Standard input | Cached input | Output including thinking |
 | --- | ---: | ---: | ---: |
+| Helium | $1.50 | $0.075 | $7.50 |
 | Hydrogen | $1.50 | $0.075 | $7.50 |
 | Neon | $3.00 | $0.15 | $15.00 |
-| Carbon through November 30, 2026 | $2.00 | $0.10 | $10.00 |
-| Carbon from December 1, 2026 | $4.00 | $0.20 | $20.00 |
+| Carbon | $4.00 | $0.20 | $20.00 |
 
-Rates are USD per million tokens. Hydrogen also has a free tier. Batch and
-Flex cost 0.5× the listed paid Standard rates, and Priority costs 1.8×.
-Pass the request timestamp as `at:` to `UsageCost.calculate/3` to select the
-applicable Standard rates. [Gemini API pricing](https://aistudio.google.com/docs/pricing)
+Rates are USD per million tokens. Helium and Hydrogen also have a free tier.
+Batch and Flex cost 0.5× the listed paid Standard rates, and Priority costs
+1.8×. Carbon cost half these rates through November 30, 2026. Pass a request
+timestamp as `at:` to `UsageCost.calculate/3` to price usage from that period.
+[Gemini API pricing](https://aistudio.google.com/docs/pricing)
+
+From January 12, 2027, a prefix that a Gemini 4 request writes to the implicit
+cache bills at 1.25× the tier's input rate, except on Batch. Cached reads keep
+their rate. Pass `cache_control: :off` to keep a request from writing to the
+cache. It still reads from it. Google documents no count of written tokens,
+so `UsageCost.calculate/3` estimates them: with `at:` on or after that date,
+the uncached input of a prompt of at least 4,096 tokens is priced as written.
+Pass `cache_writes: false` for a request sent with `cache_control: :off`.
+Batch usage is exempt.
+[Gemini 4 caching](https://aistudio.google.com/docs/caching?generate-content=true#gemini-4-caching-pricing-changes)
+
+On Helium a PDF is read as page images unless the part asks for its text as
+well, and a video is processed statically unless the part asks for `:auto`.
+See [Media and token counting](#media-and-token-counting).
 
 The client uses streaming HTTP internally, even when the caller wants one
 final reply. The model constructors default to a 20-minute timeout per
@@ -80,9 +97,11 @@ with the original messages and generation options. Single-request output limits
 are 65,536 for streaming and for nonstreaming Hydrogen and Neon, and 32,768 for
 nonstreaming Carbon. [Gemini long decode](https://aistudio.google.com/docs/long-decode?generate-content=true)
 
-Google's November release documents native Office and OpenDocument content and
-page, cell and time-range slicing on the Interactions API. BeamWeaver's chat
-adapter uses GenerateContent. [Gemini document processing](https://aistudio.google.com/docs/document-processing#customize-document-processing)
+Native Office and OpenDocument content and page, cell and time-range slicing
+are part of GenerateContent, which BeamWeaver's chat adapter uses. Set the
+slice in a media block's metadata, as described under
+[Media and token counting](#media-and-token-counting).
+[Gemini document processing](https://aistudio.google.com/docs/document-processing#customize-document-processing)
 
 ## Options and thinking
 
@@ -211,13 +230,51 @@ Gemini function results can carry inline or URI-backed images, audio, video,
 PDFs, and supported Office or OpenDocument files. Put them in the tool
 message as typed content blocks with their MIME types. Use `file_id:` for a
 Gemini Files API URI. Set `metadata: %{display_name: name}` to label an
-attachment and `media_processing: :agentic` or `:static` in a video block's
-metadata to control video processing. [Multimodal function responses](https://aistudio.google.com/docs/function-calling#multimodal)
+attachment and `media_processing: :agentic`, `:static` or `:auto` in a video
+block's metadata to control video processing. [Multimodal function responses](https://aistudio.google.com/docs/function-calling#multimodal)
+
+The same metadata works on a video in a user message, along with the slicing
+maps Gemini takes on a part: `video_metadata:`, `audio_metadata:`,
+`document_metadata:`, `spreadsheet_metadata:` and `media_resolution:`. Keys
+are written in snake case and sent in Gemini's camel case.
+
+```elixir
+alias BeamWeaver.Core.{ContentBlock, Message}
+
+helium = BeamWeaver.Models.init_chat_model!("google:gemini-helium")
+uri = "https://generativelanguage.googleapis.com/v1beta/files/example"
+
+video = ContentBlock.video(file_id: uri, mime_type: "video/mp4", metadata: %{media_processing: :auto})
+
+report =
+  ContentBlock.file(
+    file_id: uri,
+    mime_type: "application/pdf",
+    metadata: %{document_metadata: %{start_page: 3, end_page: 7, content_layers: ["PAGE_IMAGE", "PAGE_TEXT"]}}
+  )
+
+{:ok, body} =
+  BeamWeaver.Google.ChatModel.request_body(helium, [Message.user([video, report, "Summarize both."])])
+
+[%{"parts" => [%{"mediaProcessing" => "AUTO"}, %{"documentMetadata" => %{"startPage" => 3}}, _text]}] =
+  body["contents"]
+```
+
+A reply to a video that Gemini navigated carries `toolCall` and
+`toolResponse` parts that record what it loaded. Keep the reply in the
+history: BeamWeaver sends those parts back unchanged, with their thought
+signatures, which keeps the video in agentic mode on later turns.
+
+Send `:static` with `video_metadata:`. Gemini rejects `:auto` next to it.
+[Video understanding](https://aistudio.google.com/docs/video-understanding?generate-content=true#agentic-video-understanding)
 
 ## Decisions
 
-Create a model with `Models.init_decision_model("google:gemini-decision-1")`
-and pass it to `BeamWeaver.Core.DecisionModel.invoke/3`. The input has a
+Create a model with `Models.init_decision_model("google:gemini-decision-2")`
+and pass it to `BeamWeaver.Core.DecisionModel.invoke/3`. Decision 2, released
+December 15, 2026, is the default. It answers `noul` across the whole 0 to 1
+range, where `google:gemini-decision-1` stays between 0.01 and 0.99, and its
+score confidence reflects how the probability is spread over the levels. The input has a
 `state` and a map of named questions built with
 `BeamWeaver.Google.Decisions.Question`. Use `noul/1` for yes/no probability,
 `choice/1` with an option-to-description map, or `score/1` with an ordered
@@ -230,7 +287,7 @@ evidence. Each request can
 ask up to 1,000 questions within the 262,144-token context window. The paid
 rate is $0.10 per million input tokens. The response reports zero output
 tokens and returns the answers, usage, and estimated cost.
-[Gemini Decisions API](https://aistudio.google.com/docs/decisions-api) · [Pricing](https://aistudio.google.com/docs/pricing#gemini-decision)
+[Gemini Decisions API](https://aistudio.google.com/docs/decisions-api) · [Pricing](https://aistudio.google.com/docs/pricing#gemini-decision-2)
 
 ## Models
 
@@ -249,6 +306,8 @@ not an unlimited allowance.
 | `google:gemini-4-hydrogen` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-4-neon` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 | `google:gemini-decision-1` | 262,144 / 0 | decision; text, image, PDF, audio, video |
+| `google:gemini-decision-2` | 262,144 / 0 | decision; text, image, PDF, audio, video |
+| `google:gemini-helium` | 1,048,576 / 1,048,576 | chat; text, image, PDF, audio, video; tools; structured output; reasoning |
 
 
 Gemini 3.5 Flash is served by 3.6 Flash, and 3.7 Flash by 3.8 Flash; their
@@ -257,7 +316,9 @@ and aliases can have different availability from stable models. See Google's
 [model reference](https://ai.google.dev/gemini-api/docs/models) and
 [retirement schedule](https://ai.google.dev/gemini-api/docs/deprecations).
 
-Use `gemini-4-carbon` for Gemini 4 Argon workloads. Select
+Use `gemini-4-carbon` for Gemini 4 Argon workloads. Since December 15, 2026
+Google answers Argon requests from existing projects with Carbon, at Carbon's
+rates, and refuses them from new projects. Select
 `gemini-3.8-flash` for Gemini 2.5 Pro workloads and `gemini-3.5-flash-lite`
 for Gemini 2.5 Flash or 3.1 Flash-Lite workloads. BeamWeaver rejects the old
 IDs before sending a request. [Google model lifecycle](https://aistudio.google.com/docs/deprecations)

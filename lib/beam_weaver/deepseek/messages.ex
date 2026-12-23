@@ -12,6 +12,15 @@ defmodule BeamWeaver.DeepSeek.Messages do
   alias BeamWeaver.OpenAI.Messages, as: OpenAIMessages
 
   @hosted_tools [tool_search: :search, tool_fetch: :fetch]
+  # Counts DeepSeek reports for the tools it ran; image search has no listed price.
+  @hosted_tool_counts [:tool_search, :tool_fetch, :tool_image_search]
+  # What a Chat Completions reply carries next to its text when DeepSeek ran web tools.
+  @chat_reply_extras [
+    server_tool_calls: "server_tool_calls",
+    annotations: "annotations",
+    title: "title",
+    refusal: "refusal"
+  ]
 
   @chat_allowed_content_types [:text, :plain_text, :reasoning]
   @responses_allowed_content_types [
@@ -45,7 +54,8 @@ defmodule BeamWeaver.DeepSeek.Messages do
            wire_messages
            |> Enum.zip(messages)
            |> BeamWeaver.Result.traverse(fn {wire, message} -> decorate_chat_message(wire, message) end),
-         :ok <- validate_prefix_messages(wire_messages) do
+         :ok <- validate_prefix_messages(wire_messages),
+         :ok <- validate_reminders(wire_messages) do
       {:ok, wire_messages}
     end
   end
@@ -57,6 +67,11 @@ defmodule BeamWeaver.DeepSeek.Messages do
   def validate_messages(messages, api, model) when is_list(messages),
     do: Enum.find_value(messages, :ok, fn message -> with :ok <- validate_message(message, api, model), do: nil end)
 
+  @doc false
+  # A message built by `BeamWeaver.DeepSeek.latest_reminder/2`.
+  def latest_reminder?(%Message{metadata: metadata}), do: MapAccess.get(metadata, :deepseek_role) == "latest_reminder"
+  def latest_reminder?(_message), do: false
+
   @spec chat_response_to_message(map()) :: {:ok, Message.t()} | {:error, Error.t()}
   def chat_response_to_message(response) when is_map(response) do
     with {:ok, message} <- ChatCompletions.Messages.response_to_message(response) do
@@ -64,6 +79,7 @@ defmodule BeamWeaver.DeepSeek.Messages do
        message
        |> put_provider_metadata(response, :chat_completions)
        |> put_reasoning_metadata(response)
+       |> put_chat_reply_extras(response)
        |> put_usage_cost(response)}
     end
   end
@@ -79,6 +95,7 @@ defmodule BeamWeaver.DeepSeek.Messages do
        message
        |> hydrate_responses_replay_blocks()
        |> put_provider_metadata(response, :responses)
+       |> put_reply_metadata(%{title: response["title"]})
        |> put_usage_cost(response)}
     end
   end
@@ -95,6 +112,9 @@ defmodule BeamWeaver.DeepSeek.Messages do
     cache_miss = usage["prompt_cache_miss_tokens"] || max(input_tokens - cache_hit, 0)
     reasoning_tokens = get_in(usage, ["completion_tokens_details", "reasoning_tokens"])
     reasoning_tokens = reasoning_tokens || get_in(usage, ["output_tokens_details", "reasoning_tokens"])
+    # Tokens of a `safety_check: :high` review, already part of the output count.
+    safety_tokens = get_in(usage, ["completion_tokens_details", "safety_tokens"])
+    safety_tokens = safety_tokens || get_in(usage, ["output_tokens_details", "safety_tokens"])
 
     %{
       input_tokens: input_tokens,
@@ -105,13 +125,38 @@ defmodule BeamWeaver.DeepSeek.Messages do
         cache_miss: cache_miss
       },
       output_token_details: %{
-        reasoning: reasoning_tokens
+        reasoning: reasoning_tokens,
+        safety: safety_tokens
       }
     }
     |> BeamWeaver.MapShape.reject_nil_or_empty()
   end
 
   defp usage_metadata(_response), do: nil
+
+  defp validate_message(%Message{metadata: %{} = metadata} = message, api, model)
+       when is_map_key(metadata, :deepseek_role) or is_map_key(metadata, "deepseek_role") do
+    cond do
+      not latest_reminder?(message) ->
+        validate_message(%{message | metadata: Map.drop(metadata, [:deepseek_role, "deepseek_role"])}, api, model)
+
+      api == :responses ->
+        {:error,
+         Error.new(:unsupported_feature, "DeepSeek Responses does not take a latest_reminder message", %{
+           provider: :deepseek,
+           api: api,
+           feature: :latest_reminder,
+           alternative_api: :chat_completions
+         })}
+
+      not is_binary(message.content) ->
+        {:error,
+         Error.new(:invalid_message, "DeepSeek latest_reminder content must be a string", %{provider: :deepseek})}
+
+      true ->
+        :ok
+    end
+  end
 
   defp validate_message(%Message{content: content, role: role}, api, model) when is_list(content),
     do:
@@ -133,7 +178,8 @@ defmodule BeamWeaver.DeepSeek.Messages do
 
     cond do
       type in [:image, :file] and BeamWeaver.Models.ProfileRegistry.DeepSeek.vision_model?(model) and
-        (type == :image or api == :chat_completions) and role in [:user, :tool] ->
+        (type == :image or api == :chat_completions or file_reference?(block)) and
+          role in [:user, :system, :tool] ->
         :ok
 
       ContentBlock.data?(block) ->
@@ -159,6 +205,14 @@ defmodule BeamWeaver.DeepSeek.Messages do
          })}
     end
   end
+
+  # Responses takes a document only as a file uploaded to DeepSeek.
+  defp file_reference?(%ContentBlock.File{file_id: id, data: nil, url: nil}), do: is_binary(id)
+
+  defp file_reference?(%{} = block) when not is_struct(block),
+    do: is_binary(MapAccess.get(block, :file_id)) and is_nil(MapAccess.get(block, :file_data))
+
+  defp file_reference?(_block), do: false
 
   defp unsupported_media(feature, api) do
     {:error,
@@ -214,7 +268,15 @@ defmodule BeamWeaver.DeepSeek.Messages do
     {:ok,
      wire
      |> put_optional("reasoning_content", assistant_reasoning(message))
+     |> put_optional("server_tool_calls", server_tool_calls(message))
      |> put_optional("prefix", prefix?(message))}
+  end
+
+  defp decorate_chat_message(wire, %Message{metadata: %{} = metadata} = message)
+       when is_map_key(metadata, :deepseek_role) or is_map_key(metadata, "deepseek_role") do
+    if latest_reminder?(message),
+      do: {:ok, %{"role" => "latest_reminder", "content" => message.content}},
+      else: decorate_chat_message(wire, %{message | metadata: Map.drop(metadata, [:deepseek_role, "deepseek_role"])})
   end
 
   defp decorate_chat_message(wire, %Message{content: content}) when is_list(content) do
@@ -259,6 +321,13 @@ defmodule BeamWeaver.DeepSeek.Messages do
 
   defp reasoning_blocks(_content), do: nil
 
+  # DeepSeek keeps the pages a turn read in context only when the reply's
+  # `server_tool_calls` go back unchanged.
+  defp server_tool_calls(%Message{} = message) do
+    MapAccess.get(message.metadata, :server_tool_calls) ||
+      MapAccess.get(message.response_metadata, :server_tool_calls)
+  end
+
   defp prefix?(%Message{} = message) do
     MapAccess.get(message.metadata, :prefix) || MapAccess.get(message.response_metadata, :prefix)
   end
@@ -280,6 +349,28 @@ defmodule BeamWeaver.DeepSeek.Messages do
            feature: :chat_prefix_completion,
            prefix_message_indexes: prefix_indexes
          })}
+    end
+  end
+
+  # DeepSeek rejects a reminder that is not directly followed by its user message.
+  defp validate_reminders(messages) do
+    misplaced =
+      messages
+      |> Enum.chunk_every(2, 1)
+      |> Enum.any?(fn
+        [%{"role" => "latest_reminder"}, %{"role" => "user"}] -> false
+        [%{"role" => "latest_reminder"} | _rest] -> true
+        _pair -> false
+      end)
+
+    if misplaced do
+      {:error,
+       Error.new(:invalid_messages, "A DeepSeek latest_reminder must come directly before a user message", %{
+         provider: :deepseek,
+         feature: :latest_reminder
+       })}
+    else
+      :ok
     end
   end
 
@@ -308,6 +399,21 @@ defmodule BeamWeaver.DeepSeek.Messages do
       | content: prepend_reasoning_block(message.content, reasoning),
         metadata: put_optional(message.metadata, :reasoning_content, reasoning),
         response_metadata: put_optional(message.response_metadata, :reasoning_content, reasoning)
+    }
+  end
+
+  defp put_chat_reply_extras(%Message{} = message, response) do
+    reply = get_in(response, ["choices", Access.at(0), "message"]) || %{}
+    put_reply_metadata(message, Map.new(@chat_reply_extras, fn {key, field} -> {key, reply[field]} end))
+  end
+
+  defp put_reply_metadata(%Message{} = message, extras) do
+    extras = Map.reject(extras, fn {_key, value} -> value in [nil, "", []] end)
+
+    %{
+      message
+      | metadata: Map.merge(message.metadata, extras),
+        response_metadata: Map.merge(message.response_metadata, extras)
     }
   end
 
@@ -363,7 +469,7 @@ defmodule BeamWeaver.DeepSeek.Messages do
   defp put_usage_cost(message, _response), do: message
 
   defp hosted_tool_use(%{"server_tool_use" => %{} = usage}) do
-    for {key, _tool} <- @hosted_tools,
+    for key <- @hosted_tool_counts,
         count = MapAccess.get(usage, key),
         is_integer(count) and count >= 0,
         into: %{},
@@ -374,9 +480,19 @@ defmodule BeamWeaver.DeepSeek.Messages do
 
   defp add_hosted_tool_cost(cost, tool_use, _extra, _at) when map_size(tool_use) == 0, do: cost
 
-  defp add_hosted_tool_cost(cost, tool_use, %{integration_server_tools_free_until: cutoff, tool_pricing: pricing}, at) do
+  # Hosted Search and Fetch were billed per operation between the end of the
+  # launch promotion and 2026-11-18T04:00Z. DeepSeek no longer bills them.
+  defp add_hosted_tool_cost(
+         cost,
+         tool_use,
+         %{integration_server_tools_free_until: cutoff, tool_pricing: pricing} = extra,
+         at
+       ) do
+    at = at || DateTime.utc_now()
+
     with {:ok, starts_at, _offset} <- DateTime.from_iso8601(cutoff),
-         comparison when comparison in [:eq, :gt] <- DateTime.compare(at || DateTime.utc_now(), starts_at) do
+         comparison when comparison in [:eq, :gt] <- DateTime.compare(at, starts_at),
+         true <- hosted_tools_billed?(extra[:integration_server_tools_free_from], at) do
       details =
         for {key, tool} <- @hosted_tools,
             count = tool_use[key],
@@ -394,6 +510,15 @@ defmodule BeamWeaver.DeepSeek.Messages do
   end
 
   defp add_hosted_tool_cost(cost, _tool_use, _extra, _at), do: cost
+
+  defp hosted_tools_billed?(nil, _at), do: true
+
+  defp hosted_tools_billed?(free_from, at) do
+    case DateTime.from_iso8601(free_from) do
+      {:ok, ends_at, _offset} -> DateTime.compare(at, ends_at) == :lt
+      _invalid -> true
+    end
+  end
 
   defp response_created_at(response) do
     case response["created_at"] || response["created"] do

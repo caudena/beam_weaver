@@ -108,4 +108,35 @@ defmodule BeamWeaver.Google.DecisionModelTest do
     assert {:error, %{type: :invalid_decision_input}} =
              DecisionModel.invoke(model, %{state: "", questions: %{"q" => question}})
   end
+
+  test "Gemini Decision 2 is the default decision model and Decision 1 stays available" do
+    body = %{
+      "answers" => %{"valid" => %{"type" => "noul", "noul" => 1.0, "confidence" => 1.0}},
+      "usage" => %{"total_input_tokens" => 100, "total_output_tokens" => 0, "total_tokens" => 100}
+    }
+
+    opts = [
+      api_key: "fixture-key",
+      transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
+      transport_opts: [parent: self(), body: body]
+    ]
+
+    assert BeamWeaver.Google.Provider.default_model(:decision) == "gemini-decision-2"
+    model = Models.init_decision_model!("google:gemini-decision-2", opts)
+    assert model.profile.release_date == "2026-12-15"
+    assert model.profile.max_input_tokens == 262_144
+    assert model.profile.extra.noul_range == {0.0, 1.0}
+    assert model.profile.extra.input_price_per_mtok == 0.10
+
+    input = %{state: "Order 42 shipped.", questions: %{"valid" => Question.noul(instructions: "Is this valid?")}}
+    assert {:ok, result} = DecisionModel.invoke(model, input, trace?: false)
+    assert_received {:fake_transport_request, request}
+    assert request.json["model"] == "gemini-decision-2"
+    assert %NoulAnswer{noul: 1.0} = result.answers["valid"]
+    assert_in_delta result.metadata.cost.total_cost, 0.00001, 1.0e-12
+
+    assert %{profile: %{extra: %{noul_range: {0.01, 0.99}}}} = Models.init_decision_model!("google:gemini-decision-1")
+    assert {:error, %{type: :unsupported_model}} = Models.init_chat_model("google:gemini-decision-2")
+    assert {:error, %{type: :unsupported_model}} = Models.init_decision_model("google:gemini-decision-3")
+  end
 end

@@ -3,7 +3,13 @@
 Use xAI Grok through Responses, the BeamWeaver default. Responses
 preserves provider-native reasoning state and supports hosted search tools.
 xAI has deprecated Chat Completions and documents it as a legacy endpoint.
-[xAI text API guidance](https://docs.x.ai/developers/model-capabilities/text/best-practices)
+[xAI text API guidance](https://docs.grok.com/developers/model-capabilities/text/best-practices)
+
+xAI's documentation now lives at `docs.grok.com` and names
+`https://api.grok.com/v1` as the API base, with `https://us.api.grok.com/v1`
+for US-only processing of Grok 4.7 and 4.6 at 1.1× the token rates.
+BeamWeaver's default, `https://api.x.ai/v1`, still answers. Pass `base_url:`
+to use another.
 
 ## Setup and first request
 
@@ -42,6 +48,12 @@ The same identifier works in an agent's model declaration.
 | `base_url:` | API root/gateway |
 
 Stop sequences are supported only on nonreasoning Chat Completions models.
+Chat Completions no longer takes `web_search_options:`, because xAI removed
+live search, or `frequency_penalty:` and `presence_penalty:`, which current
+Grok models reject. Use the Responses search tools instead.
+`guidelines:` takes `decline` for the `nsfw`, `violence` and `profanity`
+categories and `allow` for `cyber`. Multi-agent models and deferred
+completions reject it.
 Request metadata is not accepted; use trace metadata for application labels.
 On Chat Completions, tool-returned images/PDFs move to a following user message;
 on Responses they remain in the tool result.
@@ -61,6 +73,15 @@ step. BeamWeaver exposes its input-plus-output count as
 Chat Completions has no equivalent encrypted reasoning field. Do not reduce
 saved messages to visible text when the next request needs provider-native
 continuation state.
+
+Grok 4.7 and 4.6 take `:low` through `:xhigh` and default to `:high`. Grok 4.5
+accepts `:xhigh` and runs it as `:high`. Grok 4.3 defaults to `:low` and is
+the only current model that takes `:none`.
+
+A sharp rise in usage on one model can return a 429 with the code
+`slow_down` and a `Retry-After` header. The error keeps both, as
+`details.code` and `details.retry_after_ms`, and a retry policy waits that
+long. [xAI rate limits](https://docs.grok.com/developers/rate-limits#ramp-limits)
 
 Choose a supported effort setting and execute the model:
 
@@ -170,8 +191,11 @@ not an unlimited allowance.
 | `xai:grok-4.5` | 500,000 / 30,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `xai:grok-4.6` | 500,000 / — | chat; text, image, PDF; tools; structured output; reasoning |
 | `xai:grok-4.7` | 500,000 / — | chat; text, image, PDF; tools; structured output; reasoning |
-| `xai:grok-build-0.1` | 256,000 / 30,000 | chat; text, image, PDF; tools; structured output; reasoning |
 
+
+`grok-build-0.1` reached end of life on November 19, 2026. BeamWeaver rejects
+it and the `grok-code-fast` aliases with a pointer to Grok 4.7, which xAI
+recommends for code. Batch takes 20% off every token type on all seven models.
 
 This is the checked-in compatibility registry, including snapshots. It does
 not imply every account can invoke every identifier. Verify your selected
@@ -180,4 +204,4 @@ invalid requests.
 
 ## Further reading
 
-The official [xAI tools reference](https://docs.x.ai/developers/tools/overview) describes hosted tool requirements. Use [Testing](../testing.md) for deterministic failures and replay.
+The official [xAI tools reference](https://docs.grok.com/developers/tools/overview) describes hosted tool requirements. Use [Testing](../testing.md) for deterministic failures and replay.

@@ -162,10 +162,7 @@ defmodule BeamWeaver.OpenAI.MessagesTest do
                "content" => [
                  %{"type" => "input_image", "image_url" => "https://example.test/image.png"},
                  %{"type" => "input_image", "image_url" => "data:image/png;base64,image-bytes"},
-                 %{
-                   "type" => "input_audio",
-                   "input_audio" => %{"data" => "audio-bytes", "format" => "wav"}
-                 },
+                 %{"type" => "input_audio", "audio_url" => "data:audio/wav;base64,audio-bytes"},
                  %{
                    "type" => "input_file",
                    "file_data" => "data:application/pdf;base64,pdf-bytes",
@@ -250,10 +247,7 @@ defmodule BeamWeaver.OpenAI.MessagesTest do
                "content" => [
                  %{"type" => "input_image", "image_url" => "https://example.test/cat.png"},
                  %{"type" => "input_image", "image_url" => "data:image/jpeg;base64,image-bytes"},
-                 %{
-                   "type" => "input_audio",
-                   "input_audio" => %{"data" => "audio-bytes", "format" => "mp3"}
-                 },
+                 %{"type" => "input_audio", "audio_url" => "data:audio/mpeg;base64,audio-bytes"},
                  %{
                    "type" => "input_file",
                    "file_data" => "data:application/pdf;base64,pdf-bytes",

@@ -17,6 +17,16 @@ defmodule BeamWeaver.Models.UsageCost do
   The equivalent `higher_context_*` profile fields are also supported, including
   input/output multipliers. Thresholds are exclusive unless the profile sets
   `higher_context_threshold_inclusive: true` (xAI).
+  `image_input_price_per_mtok` prices the image tokens that the usage reports
+  in `input_token_details.image`, which are part of its input tokens.
+
+  A provider that caches a prompt's prefix on its own can bill the tokens it
+  writes without reporting them, as Gemini 4 does from January 12, 2027. A
+  profile says so with `implicit_cache_writes`. When a cache-write rate applies
+  at `:at` and the usage reports no written tokens, the uncached input of a
+  prompt long enough to be cached is priced as written. Pass
+  `cache_writes: false` for a request that turned cache writes off. This is an
+  estimate: the provider decides what it writes.
 
   For direct Anthropic Messages, native usage and normalized message usage
   are both accepted. Token estimates use the delivered speed and service tier.
@@ -30,7 +40,7 @@ defmodule BeamWeaver.Models.UsageCost do
   @million 1_000_000
   @token_rate_fields ~w(input_price_per_mtok cached_input_price_per_mtok output_price_per_mtok
                         cache_write_5m_price_per_mtok cache_write_1h_price_per_mtok
-                        cache_write_30m_price_per_mtok cache_write_12h_price_per_mtok)a
+                        cache_write_30m_price_per_mtok cache_write_12h_price_per_mtok image_input_price_per_mtok)a
   @cache_write_dimensions [
     :cache_write_5m_tokens,
     :cache_write_1h_tokens,
@@ -52,7 +62,7 @@ defmodule BeamWeaver.Models.UsageCost do
                  ephemeral_1h_input_tokens cache_write_30m_tokens input_token_details
                  prompt_tokens_details input_tokens_details cache_read cache_miss uncached
                  cache_write cache_creation cache_write_5m cache_write_1h cache_write_30m cache_write_12h cache_write_12h_tokens
-                 cache_write_tokens_details ttl_30m_tokens ttl_12h_tokens)a
+                 cache_write_tokens_details ttl_30m_tokens ttl_12h_tokens image)a
   @usage_key_by_name Map.new(@usage_keys, &{Atom.to_string(&1), &1})
 
   @spec calculate(Profile.t() | map(), map(), keyword()) :: map() | nil
@@ -69,6 +79,7 @@ defmodule BeamWeaver.Models.UsageCost do
       |> scheduled_pricing(at)
       |> long_context_pricing(usage)
       |> anthropic_token_rates(profile, usage, opts)
+      |> implicit_cache_write_rule(opts)
 
     input_price = number(pricing, :input_price_per_mtok)
     output_price = number(pricing, :output_price_per_mtok)
@@ -82,12 +93,15 @@ defmodule BeamWeaver.Models.UsageCost do
       total_cache_write = Enum.sum(Map.values(cache_writes))
       uncached_tokens = uncached_tokens(usage, input_tokens, cached_tokens, total_cache_write)
 
-      uncached_cost = mtok_cost(uncached_tokens, input_price)
+      image_tokens = image_tokens(usage, pricing, uncached_tokens)
+
+      uncached_cost = mtok_cost(uncached_tokens - image_tokens, input_price)
+      image_cost = mtok_cost(image_tokens, number(pricing, :image_input_price_per_mtok) || input_price)
       cached_cost = mtok_cost(cached_tokens, cached_price)
       cache_write_costs = cache_write_costs(cache_writes, pricing, input_price)
       cache_write_cost = Enum.sum(Map.values(cache_write_costs))
       output_cost = mtok_cost(output_tokens, output_price)
-      input_cost = uncached_cost + cached_cost + cache_write_cost
+      input_cost = uncached_cost + image_cost + cached_cost + cache_write_cost
 
       %{
         input_cost: input_cost,
@@ -98,7 +112,8 @@ defmodule BeamWeaver.Models.UsageCost do
             uncached: uncached_cost,
             cache_read: cached_cost
           }
-          |> Map.merge(cache_write_costs),
+          |> Map.merge(cache_write_costs)
+          |> Map.merge(if(image_tokens > 0, do: %{image: image_cost}, else: %{})),
         output_cost_details: %{
           text: output_cost
         }
@@ -141,6 +156,11 @@ defmodule BeamWeaver.Models.UsageCost do
   end
 
   defp anthropic_token_rates(pricing, _profile, _usage, _opts), do: pricing
+
+  # A request that turned cache writes off wrote nothing.
+  defp implicit_cache_write_rule(pricing, opts) do
+    if opts[:cache_writes] == false, do: Map.delete(pricing, :implicit_cache_writes), else: pricing
+  end
 
   @doc """
   Calculates an integer USD-micro estimate from a closed, integer pricing map.
@@ -414,6 +434,14 @@ defmodule BeamWeaver.Models.UsageCost do
       max(input_tokens - cached_tokens - cache_write_tokens, 0)
   end
 
+  # Image tokens with a rate of their own. The usage does not say how many of
+  # them were read from a cache, so cached input stays at the cached rate.
+  defp image_tokens(usage, pricing, uncached_tokens) do
+    if number(pricing, :image_input_price_per_mtok),
+      do: min(nested_token_count(usage, :input_token_details, [:image]) || 0, uncached_tokens),
+      else: 0
+  end
+
   defp cache_write_tokens(usage, pricing) do
     writes = %{
       cache_write_5m_tokens:
@@ -452,15 +480,37 @@ defmodule BeamWeaver.Models.UsageCost do
           ])
         end) || 0
 
-    if generic > 0 and Enum.sum(Map.values(writes)) == 0 do
-      case default_cache_write_dimension(pricing) do
-        nil -> writes
-        dimension -> Map.put(writes, dimension, generic)
-      end
-    else
-      writes
+    cond do
+      Enum.sum(Map.values(writes)) > 0 ->
+        writes
+
+      generic > 0 ->
+        case default_cache_write_dimension(pricing) do
+          nil -> writes
+          dimension -> Map.put(writes, dimension, generic)
+        end
+
+      true ->
+        implicit_cache_writes(writes, usage, pricing)
     end
   end
+
+  # The uncached input of a prompt the provider cached on its own, where the
+  # profile says such writes are billed and a write rate applies.
+  defp implicit_cache_writes(writes, usage, %{implicit_cache_writes: %{} = rule} = pricing) do
+    tier = usage |> Map.get(:service_tier) |> to_string() |> String.downcase()
+    input = input_tokens(usage)
+
+    with dimension when not is_nil(dimension) <- default_cache_write_dimension(pricing),
+         false <- tier in Enum.map(Map.get(rule, :excluded_tiers, []), &to_string/1),
+         true <- input >= Map.get(rule, :minimum_prompt_tokens, 0) do
+      Map.put(writes, dimension, max(input - cached_tokens(usage), 0))
+    else
+      _other -> writes
+    end
+  end
+
+  defp implicit_cache_writes(writes, _usage, _pricing), do: writes
 
   defp openai_cache_write_tokens(usage, normalized, dimension, ttl) do
     token_count(usage, [dimension]) ||

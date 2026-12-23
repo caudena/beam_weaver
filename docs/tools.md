@@ -91,6 +91,11 @@ missing required values, wrong types, enum violations and supported numeric
 bounds. Union members and date formats are not validated; check
 application-specific constraints in your code.
 
+A model sometimes sends a list or object argument as a JSON string, such as
+`"[1, 2]"` for a list of integers. Where the field takes no string, the
+argument is decoded before it is validated, and the tool receives the list or
+map. A string that is not the expected JSON fails validation as before.
+
 This local help-center example supplies an optional section and a default limit:
 
 ```elixir

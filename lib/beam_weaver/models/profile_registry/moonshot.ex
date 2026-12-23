@@ -7,7 +7,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
 
   @context_window 262_144
   @k3_context_window 1_048_576
-  @profile_last_updated "2026-11-12"
+  @profile_last_updated "2026-12-19"
   @default_model "kimi-k3.1-pro"
   @k3_models [@default_model, "kimi-k3.1-pro-highspeed", "kimi-k3"]
   @k2_models ~w(kimi-k2.7-code kimi-k2.7-code-highspeed kimi-k2.6)
@@ -25,6 +25,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
     :include,
     :prompt_cache_key,
     :prompt_cache_options,
+    :request_nonce,
     :safety_identifier
   ]
   @k3_supported_params [:reasoning_effort, :prompt_cache_options | Params.moonshot()] -- [:thinking]
@@ -100,13 +101,17 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
     api_family: :chat_completions,
     openai_compatible: true,
     automatic_context_caching: true,
-    pricing_last_checked: "2026-11-12",
+    pricing_last_checked: "2026-12-19",
     partial_mode: true,
     unsupported_api_families: [:responses, :embeddings, :batch, :files],
     sampling_controls: :fixed
   }
 
   @k3_extra %{
+    # Moonshot cuts a non-streaming request at 900 seconds and still bills it,
+    # and caps the videos of one request at 500 seconds in total.
+    non_streaming_timeout_seconds: 900,
+    max_video_seconds_per_request: 500,
     thinking_always_enabled: true,
     dynamic_tool_loading: true,
     tool_choice_when_thinking: ["auto", "none", "required"],
@@ -130,10 +135,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
 
   @k3_profiles (for {id, name, input, cached, output, extras} <- [
                       {@default_model, "Kimi K3.1 Pro", 2.00, 0.20, 10.00,
-                       %{cache_write_1h_price_per_mtok: 4.00, batch_api: true}},
+                       %{cache_write_1h_price_per_mtok: 4.00, batch_api: true, batch_price_multiplier: 0.6}},
                       {"kimi-k3.1-pro-highspeed", "Kimi K3.1 Pro Highspeed", 4.00, 0.20, 20.00,
                        %{cache_write_1h_price_per_mtok: 8.00, highspeed: true, same_model_as: @default_model}},
-                      {"kimi-k3", "Kimi K3", 3.00, 0.30, 15.00, %{cache_write_1h_price_per_mtok: 6.00, batch_api: true}}
+                      {"kimi-k3", "Kimi K3", 3.00, 0.30, 15.00,
+                       %{cache_write_1h_price_per_mtok: 6.00, batch_api: true, batch_price_multiplier: 0.6}}
                     ],
                     into: %{} do
                   extra =
@@ -157,7 +163,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
                      Map.merge(@k3_profile, %{
                        id: id,
                        name: name,
-                       release_date: if(id != "kimi-k3", do: "2026-10-23"),
+                       release_date: if(id == "kimi-k3", do: "2026-07-16", else: "2026-10-23"),
                        extra: extra
                      })
                    )}
@@ -174,6 +180,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.Moonshot do
                   search_pro: %{price_per_1000_requests: 3.0, billing: :successful_nonempty_response},
                   fetch: %{price_per_1000_requests: 2.0, billing: :successful_nonempty_response}
                 })
+                # A hosted `web_search` of the Responses API bills each search it runs.
+                |> Map.put(:tool_pricing, %{web_search: %{price_per_1000_calls: 5.0, billing: :executed_search}})
                 |> Map.put(:tool_pricing_source_url, "https://platform.kimi.ai/docs/pricing/websearch")
 
               {key, %{profile | extra: extra}}

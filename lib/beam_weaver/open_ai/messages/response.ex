@@ -247,7 +247,7 @@ defmodule BeamWeaver.OpenAI.Messages.Response do
 
   defp output_tool_calls(%{"output" => output}) when is_list(output) do
     output
-    |> Enum.filter(&(Map.get(&1, "type") == "function_call"))
+    |> Enum.filter(&(Map.get(&1, "type") == "function_call" or client_video_call?(&1)))
     |> split_tool_calls(&output_tool_call/1)
   end
 
@@ -259,9 +259,26 @@ defmodule BeamWeaver.OpenAI.Messages.Response do
 
   defp output_tool_calls(_response), do: {[], []}
 
+  # With `video_read` in client execution the application reads the video:
+  # the model's metadata and read requests are calls of the `video_metadata`
+  # and `video_read` tools, with the request's fields as arguments.
+  @client_video_tools %{"video_read_call" => "video_read", "video_metadata_call" => "video_metadata"}
+  @video_call_fields ["type", "id", "call_id", "execution", "status"]
+
+  defp client_video_call?(%{"type" => type, "execution" => "client", "call_id" => call_id})
+       when is_map_key(@client_video_tools, type) and is_binary(call_id),
+       do: true
+
+  defp client_video_call?(_item), do: false
+
   defp split_tool_calls(items, decode) do
     {valid, invalid} = items |> Enum.map(decode) |> Enum.split_with(&match?({:ok, _call}, &1))
     {Enum.map(valid, &elem(&1, 1)), Enum.map(invalid, &elem(&1, 1))}
+  end
+
+  defp output_tool_call(%{"type" => type} = item) when is_map_key(@client_video_tools, type) do
+    args = Map.drop(item, @video_call_fields)
+    tool_call(item["call_id"], item["id"], item["call_id"], @client_video_tools[type], args)
   end
 
   defp output_tool_call(item),

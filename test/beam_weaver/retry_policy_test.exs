@@ -260,4 +260,27 @@ defmodule BeamWeaver.RetryPolicyTest do
 
     assert ExecutionInfo.patch(hydrated.execution, node_attempt: 2).node_attempt == 2
   end
+
+  test "a server's Retry-After raises the wait, up to max_delay" do
+    policy = RetryPolicy.new!(max_attempts: 3, initial_delay: 10, max_delay: 2_000, backoff: 0, jitter: false)
+    wait = &Error.new(:rate_limit, "slow down", %{retry_after_ms: &1})
+
+    assert RetryPolicy.delay(policy, 1) == 10
+    assert RetryPolicy.delay(policy, 1, wait.(500)) == 500
+    assert RetryPolicy.delay(policy, 1, wait.(60_000)) == 2_000
+    assert RetryPolicy.delay(policy, 1, wait.(5)) == 10
+    assert RetryPolicy.delay(policy, 1, Error.new(:rate_limit, "slow down")) == 10
+
+    started = System.monotonic_time(:millisecond)
+    counter = :counters.new(1, [])
+
+    result =
+      RetryPolicy.run(%{policy | retry_on: :all}, fn ->
+        :counters.add(counter, 1, 1)
+        if :counters.get(counter, 1) == 1, do: {:error, wait.(120)}, else: {:ok, :done}
+      end)
+
+    assert result == {:ok, :done}
+    assert System.monotonic_time(:millisecond) - started >= 120
+  end
 end

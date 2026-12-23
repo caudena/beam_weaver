@@ -1,5 +1,104 @@
 # Changelog
 
+## 1.0.5 - 2026-12-23
+
+- Added Claude Opus 5.6 and Sonnet 5.6. A reply that ends with
+  `schema_enforcement_failed` fails as a retryable error, and
+  `thinking: %{display: :titles}` sends its beta header.
+  [Claude Opus 5.6 and Sonnet 5.6](docs/providers/anthropic.md#claude-opus-5-6-and-sonnet-5-6)
+- Fixed `Anthropic.Tools.advisor/1` and `Anthropic.Tools.tool_search/1`, which
+  left out the tool name Anthropic requires, so every request with them failed.
+- Added GPT-6.3 Astra with its long-context and cache-write rates. On
+  Responses it takes audio, the video understanding tool and persistent
+  reasoning with the hosted clock tool. Pro mode, Flex and Ultrafast are
+  rejected before the request. A passed reasoning deadline is reported as
+  `:budget_exhausted`. [OpenAI provider guide](docs/providers/openai.md#gpt-63-astra)
+- Added the seven OpenAI Healthcare configurations as Responses-only models
+  at their base model's rates. [Healthcare configurations](docs/providers/openai.md#healthcare-configurations)
+- Responses audio blocks are now sent as `input_audio` parts with a base64
+  `audio_url` or a `file_id`, the shape OpenAI documents, and tool results can
+  carry audio.
+- OpenAI models shut down on October 23 and December 11, 2026 report as
+  retired. Maximum input is 922,000 tokens for GPT-6 Astra, Sol and Luna and
+  GPT-5.6 Terra and Luna, and 272,000 for GPT-5.4 mini. GPT-6-Cyber answers
+  Responses only, GPT-5.5 Pro has its long-context rates, Chat Completions
+  rejects `stop:` on GPT-6 Luna and `prediction:` on GPT-6.1 and 6.2 models.
+  [OpenAI models](docs/providers/openai.md#models)
+- Added Gemini Helium with `:minimal` through `:xhigh` thinking and automatic
+  long-decode continuation. Gemini 4 Carbon now bills its regular rates, with
+  the introductory rates kept for earlier usage. `cache_control: :off` keeps
+  a request out of the implicit cache ahead of paid cache writes on January
+  12, 2027. [Google provider guide](docs/providers/google.md#gemini-4)
+- Added Gemini Decision 2, now the default Gemini decision model.
+  [Gemini decisions](docs/providers/google.md#decisions)
+- Gemini media blocks take `media_processing: :auto` and page, time and cell
+  slices from their metadata, in user messages and tool results. Gemini 4
+  Argon, the preview speech and live models and several replacements follow
+  Google's current lifecycle page. [Media and token counting](docs/providers/google.md#media-and-token-counting)
+- Added Anthropic async tools: `Anthropic.Tools.wait/1`, and a tool message
+  with `status: :running` answers a slow call before its result arrives.
+  [Async tools](docs/providers/anthropic.md#async-tools)
+- Added Anthropic linked billing with `billing_policy:`, images from MCP
+  tools with the `mcp-client-2026-11-21` header, and the research preview
+  header for Fast mode on Claude Opus 5. [Anthropic options](docs/providers/anthropic.md#options)
+- Claude profiles follow Anthropic's current model tables. Claude 4.7 and
+  later take `temperature` and `top_p` only at their defaults and never both.
+  Claude 4.6 and later reject a prefilled reply. A forced tool choice is sent
+  with adaptive thinking. Claude Opus 5 takes web fetch. Claude Fable 5 and
+  Mythos 5 cannot turn thinking off. Fast mode rates are gone from Opus 4.8,
+  4.7 and 4.6. Retired Sonnet models point to Sonnet 5.5 or 5.6.
+  [Anthropic provider guide](docs/providers/anthropic.md)
+- Removed `grok-build-0.1`, which xAI retired on November 19, 2026, and its
+  `grok-code-fast` aliases. Added the current Grok aliases, the 20% Batch
+  discount on every model and Grok 4.3's reasoning efforts. Chat Completions
+  no longer takes live search or penalty parameters. A pending deferred
+  completion with an empty body is reported as pending.
+  [xAI provider guide](docs/providers/xai.md)
+- An error from a response with a `Retry-After` header carries
+  `details.retry_after_ms`, and `RetryPolicy` and `ModelRetry` wait at least
+  that long, up to `max_delay`. [Model errors](docs/models.md#errors)
+- Added GLM-5.4 with image, video and file input.
+  [Z.ai provider guide](docs/providers/zai.md#options-and-thinking)
+- DeepSeek estimates no longer add a charge for hosted Search and Fetch
+  after November 18, 2026, when DeepSeek stopped billing them. Flash serves
+  V4.1-Flash-1214. Added DeepSeek's own web tools on both endpoints with
+  their calls, citations and title kept on the reply, `safety_check:` and
+  `title:`, uploaded documents by file ID, and images in system messages.
+  [DeepSeek provider guide](docs/providers/deepseek.md#responses-and-hosted-tools)
+- SubQ Savant's reasoning is encrypted. It is kept as
+  `response_metadata.encrypted_reasoning`, sent back with its assistant turn
+  and no longer shown as reasoning text. Added `prompt_cache_key:`,
+  `subq-savant-1.5` (early access) and SubQ's half-price offer through
+  December 27, 2026. Snap takes up to 2,500 options and `store: false`.
+  Image tokens are counted and priced at their own rate on both models.
+  [SubQ provider guide](docs/providers/subq.md)
+- Added Jev 1.16 with Box answers, its launch price through December 31,
+  2026 and the premium of TypeSafe's US endpoint. `jev-preview` resolves to
+  it. [TypeSafe provider guide](docs/providers/typesafe.md#models)
+- Recorded Moonshot's Batch rate, the price of a hosted Responses search and
+  the 900-second and 500-second request limits. Function names follow Kimi's
+  rule: a letter or underscore, then up to 127 letters, digits, underscores
+  or hyphens. Added request signatures with `request_nonce:` and
+  `Moonshot.Client.verify_signature/3`.
+  [Moonshot request signatures](docs/providers/moonshot.md#request-signatures)
+- Added `OpenAI.ToolCalling.client_video_tools/1`: an agent answers the
+  model's client video reads with your functions, and the results go back as
+  video output items. [GPT-6.3 Astra](docs/providers/openai.md#gpt-63-astra)
+- Added `gpt-6-astra-law`, `gpt-rosalind-research`, `gpt-rosalind-discovery`,
+  `chat-latest` and the GPT-Image-2.5 models with their published rates.
+  [OpenAI models](docs/providers/openai.md#models)
+- Added DeepSeek's Files API, OCR, speech to text and text to speech to
+  `DeepSeek.Client`, the `latest_reminder` message, and custom stream events
+  for the progress of DeepSeek's web tools.
+  [DeepSeek raw client](docs/providers/deepseek.md#files-ocr-and-speech)
+- A Gemini reply that ran a server-side tool, such as agentic video
+  navigation, is sent back with its original parts. Estimates price Gemini 4
+  cache writes from January 12, 2027, from the uncached input of a cacheable
+  prompt. [Gemini 4](docs/providers/google.md#gemini-4)
+- A list or object tool argument that a model sends as a JSON string is
+  decoded before validation, and the tool receives the decoded value.
+  [Tools](docs/tools.md)
+
 ## 1.0.4 - 2026-12-04
 
 - All Claude models use the configured Anthropic API key, including Cyber

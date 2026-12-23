@@ -135,7 +135,7 @@ defmodule BeamWeaver.RetryPolicy do
       {:error, error} = result ->
         if attempt < policy.max_attempts and retry?(policy, error) do
           on_retry.(attempt, error)
-          with delay when delay > 0 <- delay(policy, attempt), do: Process.sleep(delay)
+          with delay when delay > 0 <- delay(policy, attempt, error), do: Process.sleep(delay)
           run(policy, fun, attempt + 1, on_retry)
         else
           result
@@ -145,6 +145,19 @@ defmodule BeamWeaver.RetryPolicy do
         result
     end
   end
+
+  @doc """
+  The wait before the retry that follows `attempt`.
+
+  With the failed attempt's error, a server's `Retry-After`
+  (`details.retry_after_ms`) raises the wait to that long, up to `max_delay`.
+  """
+  @spec delay(t(), pos_integer(), term()) :: non_neg_integer()
+  def delay(%__MODULE__{} = policy, attempt, %Error{details: %{retry_after_ms: retry_after}})
+      when is_integer(retry_after) and retry_after > 0,
+      do: policy |> delay(attempt) |> max(min(retry_after, policy.max_delay))
+
+  def delay(%__MODULE__{} = policy, attempt, _error), do: delay(policy, attempt)
 
   @spec delay(t(), pos_integer()) :: non_neg_integer()
   def delay(%__MODULE__{backoff: backoff} = policy, _attempt) when backoff == 0,

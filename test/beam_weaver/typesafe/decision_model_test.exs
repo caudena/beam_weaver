@@ -320,4 +320,60 @@ defmodule BeamWeaver.TypeSafe.DecisionModelTest do
     refute inspect(model, limit: :infinity) =~ "fixture-secret"
     refute inspect(model.client, limit: :infinity) =~ "fixture-secret"
   end
+
+  test "Jev 1.16 resolves with Box, its launch price and the standard rate from 2027" do
+    alias BeamWeaver.Models.{ProfileRegistry, UsageCost}
+
+    assert {:ok, jev} = ProfileRegistry.fetch(:typesafe, "jev-1.16.0")
+    assert jev.release_date == "2026-12-16"
+    assert jev.max_input_tokens == 64_000
+    assert jev.extra.primitives == [:choice, :score, :noul, :box]
+    assert jev.extra.long_term_support.through == "2028-12-16"
+    assert jev.extra.regional_processing_multiplier == 1.1
+
+    usage = %{input_tokens: 1_000_000, output_tokens: 10}
+    assert_in_delta UsageCost.calculate(jev, usage, at: ~U[2026-12-31 23:59:59Z]).total_cost, 0.021, 1.0e-12
+    assert_in_delta UsageCost.calculate(jev, usage, at: ~U[2027-01-01 00:00:00Z]).total_cost, 0.042, 1.0e-12
+
+    assert {:ok, preview} = ProfileRegistry.fetch(:typesafe, "jev-preview")
+    assert preview.extra.alias_of == "jev-1.16.0"
+    assert preview.extra.primitives == [:choice, :score, :noul, :box]
+
+    assert {:ok, %{extra: %{alias_of: "jev-1.14.0", input_price_per_mtok: 0.042}}} =
+             ProfileRegistry.fetch(:typesafe, "jev-latest")
+
+    assert {:ok, %{extra: older}} = ProfileRegistry.fetch(:typesafe, "jev-1.13.0")
+    assert older.primitives == [:choice, :score, :noul]
+    refute Map.has_key?(older, :pricing_history)
+  end
+
+  test "the US endpoint adds its premium to the estimate" do
+    alias BeamWeaver.Models.{ProfileRegistry, UsageCost}
+
+    body = %{
+      "model" => "jev-1.16.0",
+      "answers" => %{"valid" => %{"type" => "noul", "noul" => 0.9}},
+      "usage" => %{"input_tokens" => 1_000, "output_tokens" => 0}
+    }
+
+    {:ok, profile} = ProfileRegistry.fetch(:typesafe, "jev-1.16.0")
+    usage = %{input_tokens: 1_000, output_tokens: 0, total_tokens: 1_000}
+    expected = UsageCost.calculate(profile, usage, at: DateTime.utc_now()).total_cost
+    input = %{state: "A ticket", questions: %{valid: Question.noul(instructions: "Is it valid?")}}
+
+    for {base_url, multiplier} <- [{"https://api.typesafe.ai", 1.0}, {"https://api.us.typesafe.ai/", 1.1}] do
+      model =
+        Models.init_decision_model!("typesafe:jev-preview",
+          base_url: base_url,
+          api_key: "fixture-secret",
+          transport: Fixture.Transport,
+          transport_opts: [parent: self(), body: body]
+        )
+
+      assert {:ok, response} = DecisionModel.invoke(model, input)
+      assert_receive {:typesafe_request, request}
+      assert String.starts_with?(request.url, String.trim_trailing(base_url, "/"))
+      assert_in_delta response.metadata.cost.total_cost, expected * multiplier, 1.0e-15
+    end
+  end
 end

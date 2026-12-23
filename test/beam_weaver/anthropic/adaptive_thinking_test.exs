@@ -168,6 +168,45 @@ defmodule BeamWeaver.Anthropic.AdaptiveThinkingTest do
     assert "thinking-binding-controls-2026-08-01" in body["betas"]
   end
 
+  test "Claude 5.6 always thinks, defaults to medium effort and takes the models Anthropic lists as advisors" do
+    for {id, advisor, rejected} <- [
+          {"claude-opus-5-6", "claude-opus-5", "claude-sonnet-5-6"},
+          {"claude-sonnet-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5"}
+        ] do
+      model = ChatModel.new(model: id)
+      messages = [Message.user("hello")]
+
+      assert model.profile.reasoning_effort_default == :medium
+      assert model.profile.max_output_tokens == 128_000
+      refute Map.has_key?(model.profile.extra, :batch_max_output_tokens)
+
+      for type <- [:disabled, :between_tools, :enabled] do
+        assert {:error, %{details: %{params: [:thinking]}}} =
+                 ChatModel.request_body(model, messages, thinking: %{type: type})
+      end
+
+      assert {:error, %{details: %{params: [:tool_choice]}}} =
+               ChatModel.request_body(model, messages, tools: [Tools.wait()], tool_choice: :any)
+
+      assert {:error, _error} = ChatModel.request_body(model, messages, temperature: 0.2)
+
+      assert {:ok, _body} = ChatModel.request_body(model, messages, tools: [Tools.advisor(model: advisor)])
+
+      assert {:error, %{type: :unsupported_feature}} =
+               ChatModel.request_body(model, messages, tools: [Tools.advisor(model: rejected)])
+    end
+  end
+
+  test "thinking titles are asked for with their beta header" do
+    model = ChatModel.new(model: "claude-opus-5-6")
+
+    assert {:ok, body} =
+             ChatModel.request_body(model, [Message.user("hello")], thinking: %{type: :adaptive, display: :titles})
+
+    assert body["thinking"]["display"] in [:titles, "titles"]
+    assert "thinking-display-titles-2026-12-01" in body["betas"]
+  end
+
   test "reduced thinking cannot change per-turn effort or use adaptive prefix controls" do
     for {id, reduced} <- [{"claude-haiku-5-5", :disabled}, {"claude-sonnet-5-5", :between_tools}] do
       model = ChatModel.new(model: id)

@@ -1,8 +1,10 @@
 defmodule BeamWeaver.Google.DecisionModel do
   @moduledoc """
-  Gemini Decision 1 on the Gemini Developer API. Invoke it with state and
+  Gemini Decision models on the Gemini Developer API. Invoke one with state and
   named questions from `BeamWeaver.Google.Decisions.Question`. The response
   includes typed answers, input token usage and estimated cost.
+
+  `gemini-decision-2` is the default. `gemini-decision-1` remains available.
   """
 
   use BeamWeaver.Provider.RedactedInspect
@@ -14,7 +16,8 @@ defmodule BeamWeaver.Google.DecisionModel do
   alias BeamWeaver.Google.Decisions.{Decoder, Input, Question}
   alias BeamWeaver.Models.{ProfileRegistry, UsageCost}
 
-  @model "gemini-decision-1"
+  @models BeamWeaver.Models.ProfileRegistry.Google.decision_models()
+  @model hd(@models)
 
   defstruct [:client, :profile, model: @model]
   @type t :: %__MODULE__{}
@@ -45,7 +48,7 @@ defmodule BeamWeaver.Google.DecisionModel do
   def yes_no_question(_model, instructions), do: Input.checked(Question.noul(instructions: instructions))
 
   @impl true
-  def evaluate(%__MODULE__{model: @model} = model, input, opts) do
+  def evaluate(%__MODULE__{model: id} = model, input, opts) when id in @models do
     with :ok <- DecisionModel.check_options(opts, [], "Gemini Decisions"),
          {:ok, body} <- Input.request(input) do
       body = Map.put(body, "model", model.model)
@@ -67,5 +70,10 @@ defmodule BeamWeaver.Google.DecisionModel do
   end
 
   def evaluate(model, _input, _opts),
-    do: {:error, Error.new(:unsupported_model, "Gemini Decisions requires #{@model}", %{model: model.model})}
+    do:
+      {:error,
+       Error.new(:unsupported_model, "Gemini Decisions requires a Gemini Decision model", %{
+         model: model.model,
+         supported: @models
+       })}
 end

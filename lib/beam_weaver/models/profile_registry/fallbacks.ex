@@ -31,7 +31,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Fallbacks do
       supported_params: Params.anthropic(),
       extra:
         if(adaptive_only_anthropic_model?(model),
-          do: %{sampling_controls: :restricted, thinking_mode: :adaptive_only},
+          do: %{sampling_controls: :default_only, thinking_mode: :adaptive_only},
           else: %{}
         )
     })

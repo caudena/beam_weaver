@@ -13,6 +13,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
 
   @supported_model_params [
     :betas,
+    :billing_policy,
     :cache_control,
     :compaction,
     :container,
@@ -49,6 +50,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
 
   @reserved_body_fields [
     :betas,
+    :billing_policy,
     :cache_control,
     :compaction,
     :container,
@@ -93,6 +95,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
          tools = tools(opts),
          :ok <- validate_tool_compatibility(model, opts, tools),
          :ok <- validate_model_features(model, opts),
+         {:ok, billing_policy} <- billing_policy(model, opts),
          :ok <- validate_fallback_credit_params(model, opts),
          fallbacks = option(model, opts, :fallbacks),
          :ok <- validate_fallback_models(fallbacks),
@@ -101,6 +104,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
       {:ok,
        body
        |> Map.put("max_tokens", max_tokens(model, opts))
+       |> put_billing_policy(billing_policy)
        |> put_options(model, opts, [:metadata, :diagnostics, :fallback_credit_token], &Options.normalize_option_map/1)
        |> put_options(model, opts, [:container, :temperature, :top_k, :top_p])
        |> put_options(model, opts, [:service_tier, :inference_geo, :fallbacks], &Options.normalize_value/1)
@@ -130,6 +134,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
          :ok <- validate_message_version(model, opts, formatted_messages),
          {:ok, thread} <- request_thread(model, opts, system, tools, formatted_messages),
          :ok <- validate_final_turn(model, formatted_messages, opts),
+         :ok <- validate_async_tools(model, opts, tools, formatted_messages),
          :ok <- validate_per_turn_effort(model, formatted_messages, opts),
          {:ok, output_config} <- output_config(model, opts),
          :ok <- validate_compaction_params(model, opts, output_config) do
@@ -620,6 +625,100 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
 
   defp valid_fallback_credit_token?(_token), do: false
 
+  @billing_beta "user-profiles-billing-2026-10-01"
+
+  # Linked billing: who pays for the request. `:user_profile` bills the linked
+  # customer named by `user_profile_id`; `:self` (Anthropic's default) bills
+  # the caller.
+  defp billing_policy(model, opts) do
+    case option(model, opts, :billing_policy) do
+      nil ->
+        {:ok, nil}
+
+      bill_to when bill_to in [:user_profile, "user_profile", :self, "self"] ->
+        {:ok, %{"type" => "billing_policy", "bill_to" => to_string(bill_to)}}
+
+      %{} = policy ->
+        case Options.normalize_option_map(policy) do
+          %{"bill_to" => bill_to} = body when bill_to in ["user_profile", "self"] ->
+            {:ok, Map.put_new(body, "type", "billing_policy")}
+
+          _other ->
+            invalid_billing_policy(model)
+        end
+
+      _other ->
+        invalid_billing_policy(model)
+    end
+  end
+
+  defp put_billing_policy(body, nil), do: body
+
+  defp put_billing_policy(body, policy) do
+    body
+    |> Map.put("billing_policy", policy)
+    |> Map.update("betas", [@billing_beta], &Enum.uniq(&1 ++ [@billing_beta]))
+  end
+
+  defp invalid_billing_policy(model),
+    do:
+      request_error(
+        model.model,
+        [params: [:billing_policy], supported: [:user_profile, :self]],
+        "Anthropic billing_policy takes :user_profile or :self"
+      )
+
+  # Async tools: a tool result with `status: "running"` answers a slow call
+  # right away, and the wait tool lets Claude wait for the late result.
+  defp validate_async_tools(model, opts, tools, messages) do
+    tools = List.wrap(tools)
+    wait_tool? = Enum.any?(tools, &match?(%{"type" => "wait_" <> _version}, &1))
+    blocks = Enum.flat_map(messages, &content_blocks/1)
+    statuses? = Enum.any?(blocks, &match?(%{"type" => "tool_result", "status" => _status}, &1))
+    running? = Enum.any?(blocks, &match?(%{"type" => "tool_result", "status" => "running"}, &1))
+    continuing? = match?(%{"type" => "continue"}, normalize_thread_type(thread_option(model, opts)))
+
+    cond do
+      (wait_tool? or statuses?) and profile_extra(model, :async_tools) == false ->
+        request_error(
+          model.model,
+          [params: [:tools], feature: :async_tools],
+          "This Claude model does not support async tools",
+          :unsupported_feature
+        )
+
+      Enum.any?(blocks, &match?(%{"type" => "tool_result", "status" => _status, "is_error" => _error}, &1)) ->
+        request_error(
+          model.model,
+          [params: [:messages]],
+          "An Anthropic tool result takes status or is_error, not both",
+          :invalid_message
+        )
+
+      running? and not wait_tool? and not continuing? ->
+        request_error(
+          model.model,
+          [params: [:tools], requirement: :wait_tool],
+          "A running tool result needs BeamWeaver.Anthropic.Tools.wait/1 in the request's tools",
+          :invalid_message
+        )
+
+      running? and not is_nil(option(model, opts, :compaction)) ->
+        request_error(
+          model.model,
+          [params: [:compaction, :tools]],
+          "Anthropic on-demand compaction is not available with async tools"
+        )
+
+      true ->
+        :ok
+    end
+  end
+
+  defp normalize_thread_type({:continue, _id}), do: %{"type" => "continue"}
+  defp normalize_thread_type(%{} = thread), do: Options.normalize_option_map(thread)
+  defp normalize_thread_type(_thread), do: nil
+
   defp validate_compaction_params(model, opts, output_config) do
     case option(model, opts, :compaction) do
       nil ->
@@ -738,22 +837,20 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
 
   @doc false
   # Whether a call may force a tool call: some Claude models take only `:auto`
-  # or `:none`, and others drop a forced choice while thinking.
+  # or `:none`, and manual extended thinking (`type: :enabled`) rejects a forced
+  # choice. Adaptive thinking takes one: the reply starts with the tool call.
   def forced_tool_choice?(model, opts) do
     modes = profile_extra(model, :tool_choice_modes)
-    thinking? = thinking_enabled?(thinking(model, opts)) or always_on_thinking_model?(model)
 
-    not (is_list(modes) and :any not in modes) and
-      not (thinking? and profile_extra(model, :forced_tool_choice_with_thinking) != true)
+    not (is_list(modes) and :any not in modes) and not extended_thinking?(thinking(model, opts))
   end
 
   defp tool_choice(model, opts) do
     choice = Keyword.get(opts, :tool_choice)
 
-    if forced_tool_choice?(choice) and thinking_enabled?(thinking(model, opts)) and
-         profile_extra(model, :forced_tool_choice_with_thinking) != true,
-       do: nil,
-       else: Tools.tool_choice(choice, parallel_tool_calls: option(model, opts, :parallel_tool_calls))
+    if forced_tool_choice?(choice) and extended_thinking?(thinking(model, opts)),
+      do: nil,
+      else: Tools.tool_choice(choice, parallel_tool_calls: option(model, opts, :parallel_tool_calls))
   end
 
   defp forced_tool_choice?(nil), do: false
@@ -764,9 +861,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
   defp forced_tool_choice?(%{type: type}), do: type in [:any, :tool, "any", "tool"]
   defp forced_tool_choice?(_choice), do: false
 
-  defp thinking_enabled?(%{"type" => type}), do: type in ["enabled", "adaptive"]
-  defp thinking_enabled?(%{type: type}), do: type in [:enabled, :adaptive, "enabled", "adaptive"]
-  defp thinking_enabled?(_thinking), do: false
+  defp extended_thinking?(thinking), do: thinking_type(thinking) in [:enabled, "enabled"]
 
   # The call's settings override the model's, and within each, `effort:` (or
   # `reasoning_effort:`) overrides `output_config`'s `effort`.
@@ -852,6 +947,7 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
     |> maybe_add_beta(option(model, opts, :user_profile_id), "user-profiles-2026-08-18")
     |> maybe_add_beta(not is_nil(output_config["task_budget"]), "task-budgets-2026-03-13")
     |> maybe_add_beta(MapAccess.get(thinking, :display) in [:updates, "updates"], "thinking-display-updates-2026-08-18")
+    |> maybe_add_beta(MapAccess.get(thinking, :display) in [:titles, "titles"], "thinking-display-titles-2026-12-01")
     |> maybe_add_beta(MapAccess.get(thinking, :block_binding), "thinking-binding-controls-2026-08-01")
     |> maybe_add_beta(
       block_type?(blocks, ["tool_addition", "tool_removal"]),
@@ -873,6 +969,21 @@ defmodule BeamWeaver.Anthropic.ChatModel.RequestBuilder do
     |> maybe_add_beta(system_message_field?(messages, "output_config"), "mid-conversation-output-config-2026-07-01")
     |> maybe_add_fallback_beta(fallbacks)
     |> maybe_add_beta(fallback_credit_token, "fallback-credit-2026-07-01")
+    |> maybe_add_beta(
+      option(model, opts, :speed) in [:fast, "fast"] and profile_extra(model, :fast_mode_beta),
+      profile_extra(model, :fast_mode_beta)
+    )
+    |> sole_mcp_client_beta()
+  end
+
+  # `mcp-client-2026-11-21` (images from MCP tools) covers what the earlier
+  # MCP connector headers do, and Anthropic rejects it next to another one.
+  @mcp_images_beta "mcp-client-2026-11-21"
+
+  defp sole_mcp_client_beta(betas) do
+    if @mcp_images_beta in betas,
+      do: Enum.reject(betas, &(is_binary(&1) and String.starts_with?(&1, "mcp-client-") and &1 != @mcp_images_beta)),
+      else: betas
   end
 
   defp maybe_add_beta(betas, value, _beta) when value in [nil, false, []], do: betas

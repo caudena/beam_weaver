@@ -69,7 +69,7 @@ defmodule BeamWeaver.Provider.ResponseDecoder do
 
     type = error_type(response.status, provider_error, message, opts)
 
-    Error.new(type, message, %{
+    details = %{
       status: response.status,
       body: BeamWeaver.Transport.Redactor.redact(response.body),
       error: provider_error,
@@ -78,7 +78,50 @@ defmodule BeamWeaver.Provider.ResponseDecoder do
       param: error_field(provider_error, "param"),
       request_id: response_header(response, Keyword.get(opts, :request_id_header, "x-request-id")),
       retryable: retryable?(type, response.status)
-    })
+    }
+
+    # A rate-limited or overloaded server may say how long to wait.
+    details =
+      case retry_after_ms(response_header(response, "retry-after")) do
+        nil -> details
+        wait -> Map.put(details, :retry_after_ms, wait)
+      end
+
+    Error.new(type, message, details)
+  end
+
+  # `Retry-After` is a number of seconds or an HTTP date.
+  defp retry_after_ms(value) when is_binary(value) do
+    value = String.trim(value)
+
+    case Float.parse(value) do
+      {seconds, ""} when seconds >= 0 ->
+        round(seconds * 1000)
+
+      _other ->
+        case http_date(value) do
+          {:ok, at} -> max(DateTime.diff(at, DateTime.utc_now(), :millisecond), 0)
+          :error -> nil
+        end
+    end
+  end
+
+  defp retry_after_ms([value | _rest]), do: retry_after_ms(value)
+  defp retry_after_ms(_value), do: nil
+
+  @months ~w(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+
+  defp http_date(value) do
+    with [_all, day, month, year, hour, minute, second] <-
+           Regex.run(~r/^\w{3}, (\d{2}) (\w{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/, value),
+         index when is_integer(index) <- Enum.find_index(@months, &(&1 == month)),
+         {:ok, date} <- Date.new(String.to_integer(year), index + 1, String.to_integer(day)),
+         {:ok, time} <- Time.new(String.to_integer(hour), String.to_integer(minute), String.to_integer(second)),
+         {:ok, at} <- DateTime.new(date, time, "Etc/UTC") do
+      {:ok, at}
+    else
+      _other -> :error
+    end
   end
 
   @doc """

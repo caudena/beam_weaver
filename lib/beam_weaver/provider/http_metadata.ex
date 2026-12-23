@@ -78,12 +78,16 @@ defmodule BeamWeaver.Provider.HTTPMetadata do
       tools_count: list_count(tools),
       tool_names: tool_names(tools),
       response_format: response_format_summary(Map.get(body, "response_format") || Map.get(body, :response_format)),
-      text_format: response_format_summary(get_in(body, ["text", "format"]) || get_in(body, [:text, :format]))
+      text_format: response_format_summary(text_format(Map.get(body, "text") || Map.get(body, :text)))
     })
   end
 
   defp body_summary(body) when is_list(body), do: %{items_count: length(body)}
   defp body_summary(_body), do: nil
+
+  # `text` is a format map on Responses and the text to read on a speech request.
+  defp text_format(%{} = text), do: Map.get(text, "format") || Map.get(text, :format)
+  defp text_format(_text), do: nil
 
   defp list_count(value) when is_list(value), do: length(value)
   defp list_count(_value), do: nil

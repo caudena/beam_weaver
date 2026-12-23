@@ -97,7 +97,11 @@ defmodule BeamWeaver.TypeSafe.DecisionModel do
 
         with {:ok, response} <- Client.evaluate(model.client, body, opts) do
           {:ok,
-           %{response | latency_ms: System.monotonic_time(:millisecond) - started, metadata: %{cost: cost(response)}}}
+           %{
+             response
+             | latency_ms: System.monotonic_time(:millisecond) - started,
+               metadata: %{cost: cost(response, model.client)}
+           }}
         end
       end)
     end
@@ -112,10 +116,36 @@ defmodule BeamWeaver.TypeSafe.DecisionModel do
   defp valid_model("jev-" <> suffix) when suffix != "", do: :ok
   defp valid_model(_), do: {:error, Error.new(:invalid_model, "TypeSafe model must be a non-empty jev- identifier")}
 
-  defp cost(response) do
-    case ProfileRegistry.fetch(:typesafe, response.model) do
-      {:ok, profile} -> UsageCost.calculate(profile, response.usage)
+  # The price is the answering version's at the time of the call, and a
+  # region-locked endpoint adds its premium.
+  defp cost(response, client) do
+    with {:ok, profile} <- ProfileRegistry.fetch(:typesafe, response.model),
+         %{} = cost <- UsageCost.calculate(profile, response.usage, at: DateTime.utc_now()) do
+      regional_cost(cost, profile.extra, client)
+    else
       _ -> nil
     end
   end
+
+  defp regional_cost(cost, %{regional_processing_multiplier: multiplier, regional_endpoints: endpoints}, %{
+         base_url: base_url
+       })
+       when is_binary(base_url) do
+    if String.trim_trailing(base_url, "/") in Map.values(endpoints) do
+      scale = fn value -> value * multiplier end
+
+      %{
+        cost
+        | input_cost: scale.(cost.input_cost),
+          output_cost: scale.(cost.output_cost),
+          total_cost: scale.(cost.total_cost),
+          input_cost_details: Map.new(cost.input_cost_details, fn {key, value} -> {key, scale.(value)} end),
+          output_cost_details: Map.new(cost.output_cost_details, fn {key, value} -> {key, scale.(value)} end)
+      }
+    else
+      cost
+    end
+  end
+
+  defp regional_cost(cost, _extra, _client), do: cost
 end

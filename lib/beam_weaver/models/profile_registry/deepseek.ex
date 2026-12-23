@@ -63,19 +63,27 @@ defmodule BeamWeaver.Models.ProfileRegistry.DeepSeek do
     automatic_context_caching: true,
     cost_currency: "USD",
     pricing_source_url: @pricing_source,
-    pricing_last_checked: "2026-10-19",
-    standalone_tools: [:search, :fetch],
+    pricing_last_checked: "2026-12-19",
+    standalone_tools: [:search, :fetch, :ocr, :speech_to_text, :text_to_speech],
+    # Standalone API prices. Search and Fetch bill a successful, non-empty reply.
     tool_pricing: %{
       search: %{price_per_1000_requests: 0.75, billing: :successful_nonempty_response, qps_limit: 100},
-      fetch: %{price_per_1000_requests: 0.75, billing: :successful_nonempty_response, qps_limit: 25}
+      fetch: %{price_per_1000_requests: 0.75, billing: :successful_nonempty_response, qps_limit: 25},
+      ocr: %{price_per_1000_pages: 0.225, billing: :successful_response},
+      file_parsing: %{price_per_1000_pages: 0.225, billing: :successful_upload},
+      text_to_speech: %{price_per_10000_characters: 0.45, limited_time_price_per_10000_characters: 0.225},
+      speech_to_text: %{price_per_hour: 0.116, limited_time_price_per_hour: 0.058}
     },
     tool_pricing_source_url: "https://api-docs.deepseek.com/guides/search/",
-    integration_server_tools_free_until: "2026-10-31T16:00:00Z"
+    # A search or fetch a model call triggers was free until the first instant,
+    # billed like the standalone APIs until the second, and is free again since.
+    integration_server_tools_free_until: "2026-10-31T16:00:00Z",
+    integration_server_tools_free_from: "2026-11-18T04:00:00Z"
   }
   @common_profile %{
     provider: :deepseek,
     status: :active,
-    last_updated: "2026-10-19",
+    last_updated: "2026-12-19",
     max_input_tokens: 1_048_576,
     max_output_tokens: 393_216,
     text_inputs: true,
@@ -110,8 +118,12 @@ defmodule BeamWeaver.Models.ProfileRegistry.DeepSeek do
                @common_extra
                |> Map.merge(@flash_pricing)
                |> Map.merge(%{
-                 model_version: "DeepSeek-V4.1-Flash-1017",
-                 model_version_date: "2026-10-17",
+                 model_version: "DeepSeek-V4.1-Flash-1214",
+                 model_version_date: "2026-12-14",
+                 server_web_tools: [:deepseek_web_search, :deepseek_read_url],
+                 document_input: :file_id,
+                 safety_check_levels: [:low, :high],
+                 conversation_title: true,
                  concurrency_limit: 2_500,
                  supported_image_formats: [:jpeg, :png, :gif, :webp],
                  max_images_per_request: 600,
@@ -119,7 +131,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.DeepSeek do
                  max_image_file_bytes: 67_108_864,
                  max_image_request_bytes: 50_331_648,
                  image_detail_levels: [:low, :high, :original, :auto],
-                 image_input_roles: %{chat_completions: [:user, :tool], responses: [:user, :developer, :tool]},
+                 image_input_roles: %{
+                   chat_completions: [:user, :system, :tool],
+                   responses: [:user, :system, :developer, :tool]
+                 },
                  pricing_effective_at: "2026-09-10T04:00:00Z"
                })
            })

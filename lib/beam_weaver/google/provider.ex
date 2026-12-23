@@ -5,6 +5,10 @@ defmodule BeamWeaver.Google.Provider do
 
   alias BeamWeaver.Core.Error
   alias BeamWeaver.Models.ProfileRegistry
+  alias BeamWeaver.Models.ProfileRegistry.Google, as: Catalog
+
+  @decision_models Catalog.decision_models()
+  @default_decision_model hd(@decision_models)
 
   @impl true
   def provider, do: :google
@@ -14,8 +18,8 @@ defmodule BeamWeaver.Google.Provider do
 
   @impl true
   def chat_model(opts) do
-    if Keyword.get(opts, :model) == "gemini-decision-1" do
-      {:error, Error.new(:unsupported_model, "Gemini Decision 1 uses Models.init_decision_model/2")}
+    if Keyword.get(opts, :model) in @decision_models do
+      {:error, Error.new(:unsupported_model, "Gemini Decision models use Models.init_decision_model/2")}
     else
       {:ok, BeamWeaver.Google.ChatModel}
     end
@@ -23,9 +27,16 @@ defmodule BeamWeaver.Google.Provider do
 
   @impl true
   def decision_model(opts) do
-    case Keyword.get(opts, :model, "gemini-decision-1") do
-      "gemini-decision-1" -> {:ok, BeamWeaver.Google.DecisionModel}
-      model -> {:error, Error.new(:unsupported_model, "Gemini Decisions requires gemini-decision-1", %{model: model})}
+    case Keyword.get(opts, :model, @default_decision_model) do
+      model when model in @decision_models ->
+        {:ok, BeamWeaver.Google.DecisionModel}
+
+      model ->
+        {:error,
+         Error.new(:unsupported_model, "Gemini Decisions requires a Gemini Decision model", %{
+           model: model,
+           supported: @decision_models
+         })}
     end
   end
 
@@ -49,7 +60,7 @@ defmodule BeamWeaver.Google.Provider do
 
   @impl true
   def default_model(:chat), do: "gemini-3.5-flash"
-  def default_model(:decision), do: "gemini-decision-1"
+  def default_model(:decision), do: @default_decision_model
   def default_model(_kind), do: nil
 
   @impl true

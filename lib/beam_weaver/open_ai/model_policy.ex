@@ -5,9 +5,14 @@ defmodule BeamWeaver.OpenAI.ModelPolicy do
   alias BeamWeaver.Models.Profile
   alias BeamWeaver.Models.ProfileRegistry
 
-  @gpt62_models ~w(gpt-6.2-astra gpt-6.2-sol gpt-6.2-astra-law)
-  @gpt6_reasoning_required @gpt62_models ++ ~w(gpt-6-astra gpt-6.1-sol)
-  @gpt6_optional_reasoning ~w(gpt-6.1-terra gpt-6-sol gpt-6-luna)
+  # A Healthcare or Law configuration follows the rules of the model it is built on.
+  @gpt63_models ~w(gpt-6.3-astra gpt-6.3-astra-healthcare)
+  # GPT-6.2 and later: instructions follow the input, and Flex is not offered.
+  @gpt62_models @gpt63_models ++
+                  ~w(gpt-6.2-astra gpt-6.2-sol gpt-6.2-astra-law gpt-6.2-astra-healthcare gpt-6.2-sol-healthcare)
+  @gpt6_reasoning_required @gpt62_models ++
+                             ~w(gpt-6-astra gpt-6.1-sol gpt-6-astra-healthcare gpt-6.1-sol-healthcare gpt-6-astra-law)
+  @gpt6_optional_reasoning ~w(gpt-6.1-terra gpt-6-sol gpt-6-luna gpt-6.1-terra-healthcare gpt-6-luna-healthcare)
   @gpt6_models @gpt6_reasoning_required ++ @gpt6_optional_reasoning ++ ~w(gpt-6-cyber gpt-6-rosalind)
 
   @doc """
@@ -102,17 +107,53 @@ defmodule BeamWeaver.OpenAI.ModelPolicy do
   def gpt62?(_model), do: false
 
   @doc false
+  def gpt63?(model) when is_binary(model), do: String.downcase(model) in @gpt63_models
+  def gpt63?(_model), do: false
+
+  @doc false
   def validate_service_tier(model, tier) do
-    if gpt62?(model) and tier in ["flex", :flex] do
-      {:error,
-       Error.new(:invalid_model_option, "GPT-6.2 does not support Flex processing", %{
-         model: model,
-         service_tier: tier
-       })}
-    else
-      :ok
+    cond do
+      gpt62?(model) and tier in ["flex", :flex] ->
+        service_tier_error(model, tier, "GPT-6.2 and later models do not support Flex processing")
+
+      gpt63?(model) and tier in ["ultrafast", :ultrafast] ->
+        service_tier_error(model, tier, "GPT-6.3 Astra does not support Ultrafast mode")
+
+      true ->
+        :ok
     end
   end
+
+  defp service_tier_error(model, tier, message),
+    do: {:error, Error.new(:invalid_model_option, message, %{model: model, service_tier: tier})}
+
+  @doc false
+  # GPT-6.3 Astra has no Pro mode, and persistent reasoning replaces a fixed effort.
+  def validate_reasoning_mode(model, reasoning) when is_map(reasoning) do
+    mode = reasoning["mode"] || reasoning[:mode]
+    persistent = get_in(reasoning, ["experimental", "persistent"]) || get_in(reasoning, [:experimental, :persistent])
+
+    cond do
+      gpt63?(model) and mode in ["pro", :pro] ->
+        {:error,
+         Error.new(:invalid_model_option, "GPT-6.3 Astra does not support Pro reasoning mode", %{
+           model: model,
+           reasoning_mode: mode
+         })}
+
+      not is_nil(persistent) and not is_nil(reasoning_effort(reasoning)) ->
+        {:error,
+         Error.new(:invalid_model_option, "Persistent reasoning cannot be combined with a reasoning effort", %{
+           model: model,
+           reasoning_effort: reasoning_effort(reasoning)
+         })}
+
+      true ->
+        :ok
+    end
+  end
+
+  def validate_reasoning_mode(_model, _reasoning), do: :ok
 
   @doc false
   def gpt6_sol_or_luna?(model) when is_binary(model),

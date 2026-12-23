@@ -64,6 +64,7 @@ defmodule BeamWeaver.Google.ChatModel do
             include_thoughts: nil,
             safety_settings: nil,
             cached_content: nil,
+            cache_control: nil,
             continuation_token: nil,
             automatic_continuation: nil,
             max_continuation_retries: 2,
@@ -148,6 +149,7 @@ defmodule BeamWeaver.Google.ChatModel do
          :ok <- BeamWeaver.Models.ProfileRegistry.Google.validate_model(opts[:model]),
          :ok <- ParamPolicy.validate(model.profile, params, policy, api: :generate_content),
          :ok <- validate_thinking_level(model, opts),
+         {:ok, cache_control} <- cache_control(model, opts),
          :ok <- validate_builtin_tools(model, requested_tools),
          {:ok, {system, contents}} <- Messages.encode_messages(messages, opts),
          :ok <- validate_final_turn(model, contents),
@@ -164,6 +166,7 @@ defmodule BeamWeaver.Google.ChatModel do
         |> Options.put_optional("toolConfig", tool_config)
         |> Options.put_optional("safetySettings", safety_settings(model, opts))
         |> Options.put_optional("cachedContent", option(model, opts, :cached_content))
+        |> Options.put_optional("cacheControl", cache_control)
         |> Options.put_optional("labels", Options.normalize_option_map(option(model, opts, :labels)))
         |> Options.put_optional("continuationToken", option(model, opts, :continuation_token))
         |> Options.put_optional("serviceTier", option(model, opts, :service_tier))
@@ -186,6 +189,37 @@ defmodule BeamWeaver.Google.ChatModel do
 
       {:ok, body}
     end
+  end
+
+  # `cache_control: :off` keeps a request from writing to the implicit cache.
+  # Cached reads still apply. `OFF` is the only mode Google documents.
+  defp cache_control(%__MODULE__{} = model, opts) do
+    case option(model, opts, :cache_control) do
+      nil ->
+        {:ok, nil}
+
+      off when off in [:off, "off", "OFF"] ->
+        {:ok, %{"mode" => "OFF"}}
+
+      %{} = control ->
+        case Options.normalize_option_map(control) do
+          %{"mode" => mode} when mode in [:off, "off", "OFF"] -> {:ok, %{"mode" => "OFF"}}
+          _other -> invalid_cache_control(model)
+        end
+
+      _other ->
+        invalid_cache_control(model)
+    end
+  end
+
+  defp invalid_cache_control(model) do
+    {:error,
+     Error.new(:unsupported_model_param, "Gemini cache_control takes :off", %{
+       provider: :google,
+       model: model.model,
+       params: [:cache_control],
+       supported: [:off]
+     })}
   end
 
   # Profiles list the thinking levels a model takes and the built-in tools it

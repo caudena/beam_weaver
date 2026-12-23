@@ -415,10 +415,7 @@ defmodule BeamWeaver.OpenAI.ChatModelTest do
           "role" => "user",
           "content" => [
             %{"type" => "input_text", "text" => "What is happening in this audio clip?"},
-            %{
-              "type" => "input_audio",
-              "input_audio" => %{"data" => "base64-audio", "format" => "wav"}
-            }
+            %{"type" => "input_audio", "audio_url" => "data:audio/wav;base64,base64-audio"}
           ]
         }
       ],
@@ -1642,4 +1639,385 @@ defmodule BeamWeaver.OpenAI.ChatModelTest do
 
   defp response_body(response_body) when is_binary(response_body), do: response_body
   defp response_body(response_body), do: BeamWeaver.JSON.encode!(response_body)
+
+  test "GPT-6.3 Astra resolves with its limits, prices and Daybreak program" do
+    model = Models.init_chat_model!("openai:gpt-6.3-astra")
+    profile = model.profile
+
+    assert %ChatModel{} = model
+    assert profile.release_date == "2026-12-11"
+    assert profile.max_context_tokens == 1_050_000
+    assert profile.max_input_tokens == 922_000
+    assert profile.max_output_tokens == 128_000
+    assert profile.audio_inputs
+    refute profile.temperature
+    assert profile.reasoning_effort_levels == [:low, :medium, :high, :xhigh, :max]
+    assert profile.extra.access_program == :daybreak_blue
+    assert profile.extra.reasoning_modes == [:standard]
+    assert profile.extra.pricing_modes == [:standard, :batch, :fast, :priority]
+    assert profile.extra.flex_price_multiplier == nil
+    refute Map.has_key?(profile.extra, :ultrafast_price_multiplier)
+    assert profile.extra.background_completion_window_price_multipliers == %{"2h" => 0.7, "8h" => 0.6}
+
+    assert %{
+             input_price_per_mtok: 8.0,
+             cached_input_price_per_mtok: 0.4,
+             output_price_per_mtok: 40.0,
+             cache_write_30m_price_per_mtok: 10.0,
+             cache_write_12h_price_per_mtok: 20.0,
+             higher_context_pricing_threshold_tokens: 272_000
+           } = profile.extra
+
+    assert :stop not in profile.supported_params_by_api.chat_completions
+    assert :prediction not in profile.supported_params_by_api.chat_completions
+  end
+
+  test "GPT-6.3 Astra follows the GPT-6.2 request rules without Flex, Ultrafast or Pro mode" do
+    completions = BeamWeaver.OpenAI.ChatCompletionsModel
+    id = "gpt-6.3-astra"
+    model = Models.init_chat_model!("openai:" <> id)
+    messages = [Message.system("stable policy"), Message.user("question")]
+
+    assert {:ok, %{"input" => [%{"role" => "developer"}, %{"role" => "user"}]} = body} =
+             ChatModel.request_body(model, messages, reasoning_effort: :max, service_tier: :fast)
+
+    assert body["reasoning"] == %{"effort" => "max"}
+    assert body["service_tier"] == "fast"
+
+    for adapter <- [ChatModel, completions], tier <- [:flex, :ultrafast] do
+      expected = Atom.to_string(tier)
+
+      assert {:error, %{type: :invalid_model_option, details: %{service_tier: ^expected}}} =
+               adapter.request_body(adapter.new(model: id), messages, service_tier: tier)
+    end
+
+    assert {:error, %{type: :invalid_model_option, details: %{reasoning_mode: "pro"}}} =
+             ChatModel.request_body(model, messages, reasoning: %{mode: "pro"})
+
+    assert {:error, %{type: :invalid_model_option}} = ChatModel.request_body(model, messages, reasoning_effort: :none)
+
+    assert {:error, %{details: %{alternative_api: :responses}}} =
+             completions.request_body(completions.new(model: id), messages, tools: [%{"type" => "web_search"}])
+
+    assert {:error, %{type: :unsupported_model_param, details: %{params: [:stop]}}} =
+             CoreChatModel.invoke(Models.init_chat_model!("openai:" <> id, api: :chat_completions), "Hello",
+               stop: ["END"]
+             )
+
+    # Ultrafast stays available where OpenAI offers it.
+    assert {:ok, %{"service_tier" => "ultrafast"}} =
+             ChatModel.request_body(ChatModel.new(model: "gpt-6.2-sol"), messages, service_tier: :ultrafast)
+  end
+
+  test "persistent reasoning sends the deadline with the clock tool and no effort" do
+    model = Models.init_chat_model!("openai:gpt-6.3-astra")
+    persistent = %{experimental: %{persistent: %{deadline: "24h"}}}
+
+    assert ToolCalling.clock() == %{"type" => "clock"}
+
+    assert {:ok, body} =
+             ChatModel.request_body(model, [Message.user("Schedule the season")],
+               reasoning: persistent,
+               tools: [ToolCalling.clock()],
+               background: true
+             )
+
+    assert body["reasoning"] == %{"experimental" => %{"persistent" => %{"deadline" => "24h"}}}
+    assert body["tools"] == [%{"type" => "clock"}]
+
+    assert {:error, %{type: :invalid_model_option, details: %{reasoning_effort: "high"}}} =
+             ChatModel.request_body(model, [Message.user("Schedule the season")],
+               reasoning: Map.put(persistent, :effort, "high"),
+               tools: [ToolCalling.clock()]
+             )
+  end
+
+  test "a passed persistent reasoning deadline is a spent budget, not an output limit" do
+    message =
+      Message.assistant("partial",
+        status: "incomplete",
+        response_metadata: %{incomplete_details: %{"reason" => "reasoning_deadline_exceeded"}}
+      )
+
+    assert %{turn_disposition: :budget_exhausted} = BeamWeaver.Provider.Outcome.classify(message)
+  end
+
+  test "Responses sends audio as a data URL or an uploaded file" do
+    model = Models.init_chat_model!("openai:gpt-6.3-astra")
+    alias BeamWeaver.Core.ContentBlock
+
+    content = [
+      ContentBlock.audio(%{data: "AAAA", mime_type: "audio/mpeg"}),
+      ContentBlock.audio(%{file_id: "file-abc123"}),
+      %{
+        type: "input_audio",
+        audio_url: "data:audio/pcm;base64,BBBB",
+        format: %{type: "audio/pcm", sample_rate: 16_000}
+      },
+      %{type: :text, text: "What is said?"}
+    ]
+
+    assert {:ok, %{"input" => [%{"content" => parts}]}} = ChatModel.request_body(model, [Message.user(content)])
+
+    assert parts == [
+             %{"type" => "input_audio", "audio_url" => "data:audio/mpeg;base64,AAAA"},
+             %{"type" => "input_audio", "file_id" => "file-abc123"},
+             %{
+               "type" => "input_audio",
+               "audio_url" => "data:audio/pcm;base64,BBBB",
+               "format" => %{"type" => "audio/pcm", "sample_rate" => 16_000}
+             },
+             %{"type" => "input_text", "text" => "What is said?"}
+           ]
+  end
+
+  test "video understanding sends the video_read tool and video references" do
+    model = Models.init_chat_model!("openai:gpt-6.3-astra")
+
+    assert ToolCalling.video_read() == %{"type" => "video_read", "execution" => "server"}
+    assert ToolCalling.video_read(execution: :client) == %{"type" => "video_read", "execution" => "client"}
+
+    reference = %{type: "input_video_reference", execution: "server", file_id: "file-abc123"}
+
+    assert {:ok, body} =
+             ChatModel.request_body(model, [Message.user([reference, %{type: :text, text: "Where did it land?"}])],
+               tools: [ToolCalling.video_read()]
+             )
+
+    assert body["tools"] == [%{"type" => "video_read", "execution" => "server"}]
+
+    assert [
+             %{
+               "content" => [
+                 %{"type" => "input_video_reference", "execution" => "server", "file_id" => "file-abc123"},
+                 _
+               ]
+             }
+           ] =
+             body["input"]
+  end
+
+  test "Healthcare configurations resolve as Responses-only models at their base model's rates" do
+    completions = BeamWeaver.OpenAI.ChatCompletionsModel
+    messages = [Message.system("stable policy"), Message.user("question")]
+
+    for {base, input, cached, output, developer?} <- [
+          {"gpt-6.3-astra", 8.0, 0.4, 40.0, true},
+          {"gpt-6.2-astra", 8.0, 0.4, 40.0, true},
+          {"gpt-6.2-sol", 2.0, 0.1, 10.0, true},
+          {"gpt-6-astra", 10.0, 1.0, 50.0, false},
+          {"gpt-6.1-sol", 2.0, 0.1, 10.0, false},
+          {"gpt-6.1-terra", 1.0, 0.05, 5.0, false},
+          {"gpt-6-luna", 0.1, 0.01, 0.5, false}
+        ] do
+      id = base <> "-healthcare"
+      model = Models.init_chat_model!("openai:" <> id)
+
+      assert %ChatModel{} = model
+      assert model.profile.extra.base_model == base
+      assert model.profile.extra.availability == :eligible_customers
+      assert model.profile.extra.input_price_per_mtok == input
+      assert model.profile.extra.cached_input_price_per_mtok == cached
+      assert model.profile.extra.output_price_per_mtok == output
+      refute model.profile.chat_completions_api
+
+      role = if developer?, do: "developer", else: "system"
+      assert {:ok, %{"model" => ^id, "input" => [%{"role" => ^role} | _]}} = ChatModel.request_body(model, messages)
+
+      assert {:error, %{details: %{alternative_api: :responses}}} =
+               completions.request_body(completions.new(model: id), messages)
+    end
+
+    assert {:ok, %{"tools" => [%{"type" => "web_search", "external_web_access" => false}]}} =
+             ChatModel.request_body(Models.init_chat_model!("openai:gpt-6.2-sol-healthcare"), messages,
+               tools: [ToolCalling.web_search(type: "web_search", external_web_access: false)]
+             )
+  end
+
+  test "models shut down on December 11 report as retired and current limits follow the model pages" do
+    for id <- ~w(gpt-5 gpt-5-2025-08-07 gpt-5-mini gpt-5-nano gpt-5-pro o3 o3-2025-04-16 o3-pro gpt-4-turbo o4-mini) do
+      assert {:error, %{type: :deprecated_model, details: %{status: :retired}}} =
+               Models.ProfileRegistry.fetch(:openai, id)
+    end
+
+    assert {:error, %{details: %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"}}} =
+             Models.ProfileRegistry.fetch(:openai, "gpt-5.1-2025-11-13")
+
+    for id <- ~w(gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-terra gpt-5.6-luna) do
+      assert {:ok, %{max_input_tokens: 922_000, max_context_tokens: 1_050_000}} =
+               Models.ProfileRegistry.fetch(:openai, id)
+    end
+
+    assert {:ok, %{max_input_tokens: 272_000, max_context_tokens: 400_000}} =
+             Models.ProfileRegistry.fetch(:openai, "gpt-5.4-mini")
+
+    assert {:ok, %{chat_completions_api: false}} = Models.ProfileRegistry.fetch(:openai, "gpt-6-cyber")
+    assert {:ok, pro} = Models.ProfileRegistry.fetch(:openai, "gpt-5.5-pro")
+    assert pro.extra.higher_context_pricing_threshold_tokens == 272_000
+
+    assert {:ok, luna} = Models.ProfileRegistry.fetch(:openai, "gpt-6-luna")
+    assert :stop not in luna.supported_params_by_api.chat_completions
+    assert luna.extra.fast_mode_eu_data_residency
+  end
+
+  test "client video reads run as tool calls and go back as video output items" do
+    tools =
+      ToolCalling.client_video_tools(
+        metadata: fn %{"video_id" => "checkout"}, _opts ->
+          {:ok, %{duration_seconds: 12, width: 1920, height: 1080, source_fps: 30, has_audio: true}}
+        end,
+        read: fn %{"video_id" => "checkout", "start_seconds" => 1, "end_seconds" => 3}, _opts ->
+          {:ok, %{frames: [%{timestamp_seconds: 1, image_url: "data:image/jpeg;base64,AAAA"}]}}
+        end
+      )
+
+    assert Enum.map(tools, & &1.name) == ["video_read", "video_metadata"]
+    model = Models.init_chat_model!("openai:gpt-6.3-astra")
+    reference = %{type: "input_video_reference", execution: "client", video_id: "checkout"}
+    question = Message.user([reference, %{type: :text, text: "Where does the price change?"}])
+
+    assert {:ok, body} = ChatModel.request_body(model, [question], tools: tools)
+    assert body["tools"] == [%{"type" => "video_read", "execution" => "client"}]
+
+    read_call = %{
+      "type" => "video_read_call",
+      "id" => "vrc_1",
+      "call_id" => "call_read",
+      "execution" => "client",
+      "status" => "completed",
+      "video_id" => "checkout",
+      "start_seconds" => 1,
+      "end_seconds" => 3,
+      "modalities" => ["frames"],
+      "frames" => %{"fps" => 2, "size" => %{"width" => 768, "height" => 432}},
+      "compression" => 0.05
+    }
+
+    metadata_call = %{
+      "type" => "video_metadata_call",
+      "id" => "vmc_1",
+      "call_id" => "call_meta",
+      "execution" => "client",
+      "video_id" => "checkout"
+    }
+
+    response = %{
+      "id" => "resp_video",
+      "object" => "response",
+      "status" => "completed",
+      "model" => "gpt-6.3-astra",
+      "output" => [metadata_call, read_call]
+    }
+
+    assert {:ok, reply} = Messages.response_to_message(response)
+
+    assert [%ToolCall{name: "video_metadata", id: "call_meta"}, %ToolCall{name: "video_read", id: "call_read"}] =
+             reply.tool_calls
+
+    assert Enum.at(reply.tool_calls, 0).args == %{"video_id" => "checkout"}
+
+    assert Enum.at(reply.tool_calls, 1).args == %{
+             "video_id" => "checkout",
+             "start_seconds" => 1,
+             "end_seconds" => 3,
+             "modalities" => ["frames"],
+             "frames" => %{"fps" => 2, "size" => %{"width" => 768, "height" => 432}},
+             "compression" => 0.05
+           }
+
+    [read_tool, metadata_tool] = tools
+
+    results =
+      for {tool, call} <- [{metadata_tool, Enum.at(reply.tool_calls, 0)}, {read_tool, Enum.at(reply.tool_calls, 1)}] do
+        assert {:ok, %Message{role: :tool} = result} = Tool.invoke(tool, call)
+        result
+      end
+
+    for opts <- [[store: false], [use_previous_response_id: true]] do
+      assert {:ok, next} = ChatModel.request_body(model, [question, reply | results], [tools: tools] ++ opts)
+      outputs = Enum.filter(next["input"], &String.ends_with?(&1["type"], "_call_output"))
+
+      assert outputs == [
+               %{
+                 "type" => "video_metadata_call_output",
+                 "call_id" => "call_meta",
+                 "execution" => "client",
+                 "output" => %{
+                   "duration_seconds" => 12,
+                   "width" => 1920,
+                   "height" => 1080,
+                   "source_fps" => 30,
+                   "has_audio" => true
+                 }
+               },
+               %{
+                 "type" => "video_read_call_output",
+                 "call_id" => "call_read",
+                 "execution" => "client",
+                 "status" => "completed",
+                 "output" => %{"frames" => [%{"timestamp_seconds" => 1, "image_url" => "data:image/jpeg;base64,AAAA"}]}
+               }
+             ]
+
+      # The calls go back as the items the model sent, never as function calls.
+      refute Enum.any?(next["input"], &(&1["type"] in ["function_call", "function_call_output"]))
+
+      if opts == [store: false] do
+        assert Enum.map(Enum.filter(next["input"], &(&1["type"] =~ ~r/_call$/)), & &1["call_id"]) ==
+                 ["call_meta", "call_read"]
+      else
+        assert next["previous_response_id"] == "resp_video"
+        assert next["input"] == outputs
+      end
+    end
+
+    unavailable =
+      Message.tool("The clip is longer than this reader allows.", tool_call_id: "call_read", name: "video_read")
+
+    assert {:ok, %{"input" => input}} = ChatModel.request_body(model, [question, reply, unavailable], store: false)
+    assert %{"output" => "The clip is longer than this reader allows."} = List.last(input)
+  end
+
+  test "extra OpenAI models from the pricing page resolve with their rates" do
+    for {id, input, cached, output} <- [
+          {"gpt-6-astra-law", 10.0, 1.0, 50.0},
+          {"gpt-rosalind-research", 5.0, 0.5, 25.0},
+          {"gpt-rosalind-discovery", 5.0, 0.5, 25.0}
+        ] do
+      model = Models.init_chat_model!("openai:" <> id)
+      assert %ChatModel{} = model
+      refute model.profile.chat_completions_api
+      assert model.profile.extra.availability == :trusted_access
+      assert model.profile.extra.input_price_per_mtok == input
+      assert model.profile.extra.cached_input_price_per_mtok == cached
+      assert model.profile.extra.output_price_per_mtok == output
+      assert {:ok, %{"model" => ^id}} = ChatModel.request_body(model, [Message.user("Hello")])
+    end
+
+    {:ok, law} = Models.ProfileRegistry.fetch(:openai, "gpt-6-astra-law")
+    assert law.extra.base_model == "gpt-6-astra"
+    assert law.extra.higher_context_pricing_threshold_tokens == 272_000
+    assert {:ok, rosalind} = Models.ProfileRegistry.fetch(:openai, "gpt-rosalind-research")
+    assert rosalind.release_date == "2026-09-08"
+    refute Map.has_key?(rosalind.extra, :higher_context_pricing_threshold_tokens)
+
+    for api <- [:responses, :chat_completions] do
+      latest = Models.init_chat_model!("openai:chat-latest", api: api)
+      assert latest.profile.max_context_tokens == 400_000
+      assert latest.profile.max_input_tokens == 272_000
+      assert latest.profile.extra.moving_alias
+      assert latest.profile.extra.input_price_per_mtok == 5.0
+    end
+
+    for id <- ~w(gpt-image-2.5-flare gpt-image-2.5-sunburst gpt-image-2.5-flare-2026-09-08) do
+      assert {:ok, image} = Models.ProfileRegistry.fetch(:openai, id)
+      assert image.release_date == "2026-09-08"
+      assert image.image_outputs
+      assert image.extra.api_family == :images
+      assert image.extra.image_output_price_per_mtok == 30.0
+
+      assert {:error, %{details: %{alternative_api: :images}}} =
+               ChatModel.request_body(Models.init_chat_model!("openai:" <> id), [Message.user("Draw a fox")])
+    end
+  end
 end

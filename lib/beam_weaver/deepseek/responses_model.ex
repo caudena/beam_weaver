@@ -125,6 +125,8 @@ defmodule BeamWeaver.DeepSeek.ResponsesModel do
          {:ok, opts} <- render_tools(opts),
          {:ok, body} <- RequestBuilder.request_body(model, messages, opts),
          body = Map.put(body, "stream", Keyword.get(opts, :stream, false)),
+         body = put_review_options(body, model, opts),
+         :ok <- BeamWeaver.DeepSeek.Options.validate_safety_check(body["safety_check"]),
          :ok <- Messages.validate_messages(messages, :responses, body["model"]),
          :ok <- reject_unsupported(body, &Map.has_key?/2),
          :ok <- validate_instructions(body),
@@ -257,6 +259,11 @@ defmodule BeamWeaver.DeepSeek.ResponsesModel do
 
         "input_image" ->
           nil
+
+        # A document uploaded to DeepSeek, by its file id.
+        "input_file" ->
+          if !(is_binary(part["file_id"]) and is_nil(part["file_data"]) and is_nil(part["file_url"])),
+            do: unsupported_input("input_file")
 
         type ->
           unsupported_input(type)
@@ -507,15 +514,27 @@ defmodule BeamWeaver.DeepSeek.ResponsesModel do
 
   defp validate_user(nil), do: :ok
 
+  # DeepSeek recommends letters, digits, `_` and `-`, and requires only the size.
   defp validate_user(user) do
-    if is_binary(user) and byte_size(user) <= 512 and Regex.match?(~r/^[A-Za-z0-9_-]+$/, user) do
+    if is_binary(user) and user != "" and byte_size(user) <= 512 do
       :ok
     else
-      error(:invalid_request, "DeepSeek Responses user must match [A-Za-z0-9_-]+ and be at most 512 bytes",
+      error(:invalid_request, "DeepSeek Responses user must be a string of at most 512 bytes",
         param: :user,
         value: inspect(user)
       )
     end
+  end
+
+  defp put_review_options(body, model, opts) do
+    alias BeamWeaver.DeepSeek.Options
+
+    body
+    |> BeamWeaver.MapShape.put_optional(
+      "safety_check",
+      Options.safety_check(ProviderOptions.option(model, opts, :safety_check))
+    )
+    |> BeamWeaver.MapShape.put_optional("title", Options.title(ProviderOptions.option(model, opts, :title)))
   end
 
   defp validate_tool_choice(nil, _tools, _reasoning), do: :ok

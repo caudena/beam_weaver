@@ -52,7 +52,7 @@ defmodule BeamWeaver.DeepSeek.Vision do
   end
 
   defp validate_image(part, role, api) do
-    roles = if api == :responses, do: ["user", "developer", "tool"], else: ["user", "tool"]
+    roles = if api == :responses, do: ["user", "system", "developer", "tool"], else: ["user", "system", "tool"]
     source = if is_map(part["image_url"]), do: part["image_url"], else: part
     url = source["url"] || source["image_url"] || source["file_data"]
     file_id = source["file_id"]

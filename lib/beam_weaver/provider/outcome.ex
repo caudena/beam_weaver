@@ -62,8 +62,9 @@ defmodule BeamWeaver.Provider.Outcome do
         outcome(:incomplete, :context_limit, :partial)
 
       # xAI ends a reply that ran out of the time it may take as incomplete,
-      # with the `max_time_limit` reason.
-      status == "incomplete" and incomplete_reason == "max_time_limit" ->
+      # with the `max_time_limit` reason. OpenAI does the same when a persistent
+      # reasoning deadline passes, with `reasoning_deadline_exceeded`.
+      status == "incomplete" and incomplete_reason in ["max_time_limit", "reasoning_deadline_exceeded"] ->
         outcome(:incomplete, :budget_exhausted, :partial)
 
       status == "incomplete" ->

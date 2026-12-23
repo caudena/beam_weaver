@@ -123,15 +123,21 @@ defmodule BeamWeaver.Anthropic.Messages do
             %{
               type: :tool_result,
               content: content,
-              tool_use_id: anthropic_tool_use_id(message.tool_call_id || message.id),
-              is_error: message.status in [:error, "error"]
+              tool_use_id: anthropic_tool_use_id(message.tool_call_id || message.id)
             }
+            |> Map.merge(tool_result_state(message.status))
             |> Options.reject_nil_values()
           ]
       end
 
     %{message | role: :user, content: content}
   end
+
+  # Async tools: a `:running` result answers a slow call right away, and the
+  # late result follows under the same tool call id. Anthropic takes `status`
+  # or `is_error` on a tool result, never both.
+  defp tool_result_state(status) when status in [:running, "running"], do: %{status: "running"}
+  defp tool_result_state(status), do: %{is_error: status in [:error, "error", :failed, "failed"]}
 
   defp do_format_messages(messages, opts) do
     messages = Enum.reverse(messages)
@@ -344,11 +350,16 @@ defmodule BeamWeaver.Anthropic.Messages do
   end
 
   defp content_block_to_anthropic!(%ContentBlock.ToolResult{} = block) do
+    metadata = block.metadata || %{}
+    status = Map.get(metadata, :status)
+    running? = status in [:running, "running"]
+
     %{
       "type" => "tool_result",
       "tool_use_id" => anthropic_tool_use_id(block.tool_call_id),
       "content" => tool_result_content(block.content),
-      "is_error" => Map.get(block.metadata || %{}, :is_error)
+      "status" => if(running?, do: "running"),
+      "is_error" => if(running?, do: nil, else: Map.get(metadata, :is_error))
     }
     |> Options.reject_nil_values()
   end

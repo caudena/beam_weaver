@@ -15,7 +15,9 @@ defmodule BeamWeaver.Models.UsageCostTest do
     for {id, input, output, cached, five_min, one_hour} <- [
           {"claude-mythos-5-2", 8, 40, 0.20, 10, 16},
           {"claude-mythos-5-1", 10, 50, 0.25, 12.5, 20},
+          {"claude-opus-5-6", 4, 20, 0.20, 5, 8},
           {"claude-opus-5-5", 4, 20, 0.20, 5, 8},
+          {"claude-sonnet-5-6", 2, 10, 0.10, 2.5, 4},
           {"claude-sonnet-5-5", 2, 10, 0.10, 2.5, 4},
           {"claude-opus-5", 5, 25, 0.50, 6.25, 10},
           {"claude-opus-4-8", 5, 25, 0.50, 6.25, 10},
@@ -72,6 +74,7 @@ defmodule BeamWeaver.Models.UsageCostTest do
     usage = %{input_tokens: 1000, cached_tokens: 250, output_tokens: 10}
 
     for {id, input, cached, output} <- [
+          {"gpt-6.3-astra", 8.0, 0.4, 40.0},
           {"gpt-6.2-sol", 2.0, 0.1, 10.0},
           {"gpt-6.2-astra", 8.0, 0.4, 40.0},
           {"gpt-5.6-sol", 5.0, 0.5, 30.0},
@@ -366,7 +369,11 @@ defmodule BeamWeaver.Models.UsageCostTest do
   end
 
   test "GPT-6.2 long-context prices cover all input, cache write and output tokens" do
-    for {id, short, long} <- [{"gpt-6.2-astra", 6.244, 10.488016}, {"gpt-6.2-sol", 1.561, 2.622004}] do
+    for {id, short, long} <- [
+          {"gpt-6.3-astra", 6.244, 10.488016},
+          {"gpt-6.2-astra", 6.244, 10.488016},
+          {"gpt-6.2-sol", 1.561, 2.622004}
+        ] do
       assert {:ok, profile} = BeamWeaver.Models.ProfileRegistry.fetch(:openai, id)
 
       usage = %{

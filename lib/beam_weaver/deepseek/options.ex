@@ -102,8 +102,22 @@ defmodule BeamWeaver.DeepSeek.Options do
     |> put_optional("logprobs", option(model, opts, :logprobs))
     |> put_optional("top_logprobs", option(model, opts, :top_logprobs))
     |> put_optional("user_id", option(model, opts, :user_id))
+    |> put_optional("safety_check", safety_check(option(model, opts, :safety_check)))
+    |> put_optional("title", title(option(model, opts, :title)))
     |> merge_extra_body(extra_body(model, opts), reserved: @reserved_body_fields)
   end
+
+  @doc false
+  # `safety_check: :high` asks DeepSeek to review the input and the answer.
+  def safety_check(nil), do: nil
+  def safety_check(level) when is_atom(level) or is_binary(level), do: %{"level" => to_string(level)}
+  def safety_check(%{} = check), do: normalize_option_map(check)
+
+  @doc false
+  # `title: true` asks for a conversation title with the reply.
+  def title(nil), do: nil
+  def title(enabled) when is_boolean(enabled), do: %{"enabled" => enabled}
+  def title(%{} = title), do: normalize_option_map(title)
 
   defp error(type, message, details),
     do: {:error, Error.new(type, message, Enum.into(details, %{provider: :deepseek}))}
@@ -120,11 +134,13 @@ defmodule BeamWeaver.DeepSeek.Options do
         :max_tokens,
         :reasoning_effort,
         :response_format,
+        :safety_check,
         :stop,
         :stream_usage,
         :structured_output,
         :temperature,
         :thinking,
+        :title,
         :tool_choice,
         :top_logprobs,
         :top_p,
@@ -173,6 +189,7 @@ defmodule BeamWeaver.DeepSeek.Options do
          :ok <- validate_stream_options(body),
          :ok <- validate_logprobs(body),
          :ok <- validate_user_id(body["user_id"]),
+         :ok <- validate_safety_check(body["safety_check"]),
          do: validate_tool_choice(body["tool_choice"], body["tools"], effective_thinking(body))
   end
 
@@ -308,16 +325,29 @@ defmodule BeamWeaver.DeepSeek.Options do
 
   defp validate_user_id(nil), do: :ok
 
+  # DeepSeek recommends letters, digits, `_` and `-`, and requires only the size.
   defp validate_user_id(user_id) do
-    if is_binary(user_id) and byte_size(user_id) <= 512 and Regex.match?(~r/^[A-Za-z0-9_-]+$/, user_id) do
+    if is_binary(user_id) and user_id != "" and byte_size(user_id) <= 512 do
       :ok
     else
-      error(:invalid_request, "DeepSeek user_id must match [A-Za-z0-9_-]+ and be at most 512 bytes",
+      error(:invalid_request, "DeepSeek user_id must be a string of at most 512 bytes",
         param: :user_id,
         value: inspect(user_id)
       )
     end
   end
+
+  @doc false
+  def validate_safety_check(nil), do: :ok
+  def validate_safety_check(%{"level" => level}) when level in ["low", "high"], do: :ok
+
+  def validate_safety_check(check),
+    do:
+      error(:invalid_request, "DeepSeek safety_check takes :low or :high",
+        param: :safety_check,
+        value: inspect(check),
+        supported: [:low, :high]
+      )
 
   defp validate_tool_choice(nil, _tools, _thinking), do: :ok
   defp validate_tool_choice(choice, _tools, _thinking) when choice in ["none", "auto"], do: :ok

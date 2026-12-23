@@ -112,7 +112,16 @@ defmodule BeamWeaver.Google.Messages do
   defp content(%Message{role: :assistant, response_metadata: %{provider_replay: %{provider: "google", content: parts}}})
        when is_list(parts), do: %{"role" => "model", "parts" => parts}
 
-  defp content(%Message{role: role, content: message_content} = message) do
+  defp content(%Message{role: :assistant} = message) do
+    case server_tool_trace(message) do
+      nil -> portable_content(message)
+      parts -> %{"role" => "model", "parts" => parts}
+    end
+  end
+
+  defp content(%Message{} = message), do: portable_content(message)
+
+  defp portable_content(%Message{role: role, content: message_content} = message) do
     %{
       "role" => provider_role(role),
       "parts" =>
@@ -120,6 +129,39 @@ defmodule BeamWeaver.Google.Messages do
           message_tool_call_parts(message_content, message) ++ tool_result_parts(message)
     }
   end
+
+  # A Gemini reply that ran a server-side tool, such as the video navigation of
+  # agentic processing, carries `toolCall` and `toolResponse` parts with their
+  # own thought signatures. Gemini expects them back unchanged, in order, so
+  # such a reply is replayed from the parts it came with. A reply whose content
+  # was changed since (a redaction, say) is rebuilt from that content instead.
+  defp server_tool_trace(%Message{response_metadata: metadata, content: content}) when is_map(metadata) do
+    with "google" <- MapAccess.get(metadata, :model_provider),
+         [_ | _] = parts <- MapAccess.get(metadata, :provider_content),
+         true <- Enum.all?(parts, &is_map/1),
+         true <- Enum.any?(parts, &(is_map_key(&1, "toolCall") or is_map_key(&1, "toolResponse"))),
+         true <- parts |> Enum.flat_map(&response_block/1) |> message_content() |> shown() == shown(content) do
+      parts
+    else
+      _other -> nil
+    end
+  end
+
+  defp server_tool_trace(_message), do: nil
+
+  # The text and reasoning a reply shows, to tell whether it was edited.
+  defp shown(content) when is_binary(content), do: [{:text, content}]
+
+  defp shown(content) when is_list(content) do
+    Enum.flat_map(content, fn
+      text when is_binary(text) -> [{:text, text}]
+      %{type: :text, text: text} -> [{:text, text}]
+      %{type: :reasoning, reasoning: reasoning} -> [{:reasoning, reasoning}]
+      _block -> []
+    end)
+  end
+
+  defp shown(_content), do: []
 
   defp provider_role(:assistant), do: "model"
   defp provider_role(_role), do: "user"
@@ -165,16 +207,19 @@ defmodule BeamWeaver.Google.Messages do
     do: [%{"text" => text} |> put_thought_signature(thought_signature(metadata))]
 
   defp part(%ContentBlock.Image{} = block),
-    do: media_part(block.file_id || block.url, block.data, block.mime_type || "image/png")
+    do: media_part(block.file_id || block.url, block.data, block.mime_type || "image/png") |> part_options(block)
 
   defp part(%ContentBlock.Audio{} = block),
-    do: media_part(block.file_id || block.url, block.data, block.mime_type || "audio/mpeg")
+    do: media_part(block.file_id || block.url, block.data, block.mime_type || "audio/mpeg") |> part_options(block)
 
   defp part(%ContentBlock.Video{} = block),
-    do: media_part(block.file_id || block.url, block.data, block.mime_type || "video/mp4")
+    do: media_part(block.file_id || block.url, block.data, block.mime_type || "video/mp4") |> part_options(block)
 
-  defp part(%ContentBlock.File{} = block),
-    do: media_part(block.file_id || block.url, block.data, block.mime_type || "application/octet-stream")
+  defp part(%ContentBlock.File{} = block) do
+    (block.file_id || block.url)
+    |> media_part(block.data, block.mime_type || "application/octet-stream")
+    |> part_options(block)
+  end
 
   defp part(%ContentBlock.Reasoning{reasoning: text, metadata: metadata}) do
     [%{"thought" => true, "text" => text} |> put_thought_signature(thought_signature(metadata))]
@@ -347,15 +392,58 @@ defmodule BeamWeaver.Google.Messages do
 
   defp tool_media_part(_block), do: nil
 
-  defp tool_media_processing(part, :video, metadata) do
+  defp tool_media_processing(part, :video, metadata), do: put_media_processing(part, metadata)
+  defp tool_media_processing(part, _type, _metadata), do: part
+
+  defp put_media_processing(part, metadata) do
     case MapAccess.get(metadata, :media_processing) do
       value when value in [:static, "static", "STATIC"] -> Map.put(part, "mediaProcessing", "STATIC")
       value when value in [:agentic, "agentic", "AGENTIC"] -> Map.put(part, "mediaProcessing", "AGENTIC")
+      value when value in [:auto, "auto", "AUTO"] -> Map.put(part, "mediaProcessing", "AUTO")
       _ -> part
     end
   end
 
-  defp tool_media_processing(part, _type, _metadata), do: part
+  # Per-part processing options of a media block, read from its metadata:
+  # `media_processing` on video, and the slicing maps Gemini takes on a part
+  # (`video_metadata`, `audio_metadata`, `document_metadata`,
+  # `spreadsheet_metadata`) with `media_resolution`.
+  @part_option_fields [
+    video_metadata: "videoMetadata",
+    audio_metadata: "audioMetadata",
+    document_metadata: "documentMetadata",
+    spreadsheet_metadata: "spreadsheetMetadata",
+    media_resolution: "mediaResolution"
+  ]
+
+  defp part_options(parts, %{metadata: metadata} = block) when is_map(metadata) and metadata != %{} do
+    Enum.map(parts, fn part ->
+      part = if block.type == :video, do: put_media_processing(part, metadata), else: part
+
+      Enum.reduce(@part_option_fields, part, fn {key, field}, part ->
+        case MapAccess.get(metadata, key) do
+          %{} = value -> Map.put(part, field, camelize_keys(value))
+          _other -> part
+        end
+      end)
+    end)
+  end
+
+  defp part_options(parts, _block), do: parts
+
+  defp camelize_keys(%{} = map),
+    do: Map.new(map, fn {key, value} -> {camelize(to_string(key)), camelize_keys(value)} end)
+
+  defp camelize_keys(list) when is_list(list), do: Enum.map(list, &camelize_keys/1)
+  defp camelize_keys(value) when is_atom(value) and not is_boolean(value) and not is_nil(value), do: to_string(value)
+  defp camelize_keys(value), do: value
+
+  defp camelize(key) do
+    case String.split(key, "_") do
+      [single] -> single
+      [first | rest] -> first <> Enum.map_join(rest, &String.capitalize/1)
+    end
+  end
 
   defp default_tool_mime_type(:image), do: "image/png"
   defp default_tool_mime_type(:file), do: "application/pdf"
@@ -435,11 +523,25 @@ defmodule BeamWeaver.Google.Messages do
   defp response_block(%{"codeExecutionResult" => result}),
     do: [%{type: :server_tool_result, content: result}]
 
-  defp response_block(%{"toolCall" => raw_call}) when is_map(raw_call),
-    do: [%{type: :server_tool_call, name: raw_call["name"], args: raw_call}]
+  defp response_block(%{"toolCall" => raw_call} = part) when is_map(raw_call) do
+    [
+      %{
+        type: :server_tool_call,
+        id: raw_call["id"],
+        name: raw_call["toolName"] || raw_call["name"] || raw_call["toolType"],
+        args: raw_call,
+        thought_signature: thought_signature(part)
+      }
+      |> Options.reject_nil_values()
+    ]
+  end
 
-  defp response_block(%{"toolResponse" => response}) when is_map(response),
-    do: [%{type: :server_tool_result, content: response}]
+  defp response_block(%{"toolResponse" => response} = part) when is_map(response) do
+    [
+      %{type: :server_tool_result, id: response["id"], content: response, thought_signature: thought_signature(part)}
+      |> Options.reject_nil_values()
+    ]
+  end
 
   defp response_block(part) when is_map(part),
     do: [%{type: :unknown, provider_type: "google_part", value: part}]

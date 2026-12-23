@@ -203,6 +203,56 @@ defmodule BeamWeaver.Core.ToolTest do
     end
   end
 
+  test "an array or object argument sent as a JSON string is decoded for validation and for the tool" do
+    schema = %{
+      "type" => "object",
+      "properties" => %{
+        "ids" => %{"type" => "array", "items" => %{"type" => "integer", "minimum" => 1}},
+        "filters" => %{
+          "type" => ["object", "null"],
+          "properties" => %{"tags" => %{"type" => "array", "items" => %{"type" => "string"}}},
+          "additionalProperties" => false
+        },
+        "note" => %{"type" => "string"},
+        "payload" => %{"type" => ["string", "array"]}
+      },
+      "required" => ["ids"]
+    }
+
+    input = %{
+      "ids" => " [1, 2]",
+      "filters" => ~S({"tags": "[\"new\"]"}),
+      "note" => "[1, 2]",
+      "payload" => "[1, 2]"
+    }
+
+    expected = %{"ids" => [1, 2], "filters" => %{"tags" => ["new"]}, "note" => "[1, 2]", "payload" => "[1, 2]"}
+    assert {:ok, ^expected} = Tool.normalize_input(schema, input)
+    assert :ok = Tool.validate_input(schema, input)
+
+    tool =
+      Tool.from_function!(
+        name: "echo",
+        description: "Echoes.",
+        input_schema: schema,
+        handler: fn args, _opts -> {:ok, args} end
+      )
+
+    assert {:ok, ^expected} = Tool.invoke(tool, input)
+    assert {:ok, %{ids: [3]}} = Tool.invoke(tool, %{ids: "[3]"})
+
+    # A string that is not the expected JSON is still reported.
+    for bad <- [
+          %{"ids" => "1, 2"},
+          %{"ids" => "{}"},
+          %{"ids" => "[0]"},
+          %{"ids" => "[1"},
+          %{"filters" => "[]", "ids" => [1]}
+        ] do
+      assert {:error, %Error{type: :invalid_input}} = Tool.invoke(tool, bad)
+    end
+  end
+
   test "a nullable object or array property accepts nil and validates any other value" do
     schema = %{
       "type" => "object",

@@ -10,7 +10,8 @@ defmodule BeamWeaver.Provider.StreamFailure do
   # the stream: Anthropic with an `error` event, OpenAI's Responses API (and
   # xAI's and DeepSeek's) with an `error` or a `response.failed` event, Chat
   # Completions APIs and Gemini with a chunk that has an `error` object, and
-  # Z.ai and DeepSeek with a finish reason (see `@failed_finish_reasons`).
+  # Z.ai, DeepSeek and Anthropic with a finish reason (see
+  # `@failed_finish_reasons`).
   # The stream stops at that event. The call fails with the error the
   # provider's decoder makes of a response with the HTTP status the provider
   # gives that error without streaming and the error as its body, so a
@@ -118,14 +119,18 @@ defmodule BeamWeaver.Provider.StreamFailure do
   # a 400, does; Z.ai asks you to withdraw what you showed of it), and
   # DeepSeek's `insufficient_system_resource` (its inference system ran out
   # of resources, as with its 503) and `aborted` (it interrupted the
-  # generation). Such a reply fails with that status. Every other finish
+  # generation). Anthropic's `schema_enforcement_failed` ends a reply that
+  # never matched its schema; Anthropic asks you to discard it, run none of
+  # its tool calls and send the request again. Such a reply fails with that
+  # status. Every other finish
   # reason, such as `length` or OpenAI's `content_filter`, ends a reply its
   # API documents as complete.
   @failed_finish_reasons %{
     "network_error" => {500, "Model inference failed before the reply was complete"},
     "sensitive" => {400, "The provider's safety review blocked the reply"},
     "insufficient_system_resource" => {503, "The provider ran out of resources before the reply was complete"},
-    "aborted" => {500, "The provider interrupted the reply"}
+    "aborted" => {500, "The provider interrupted the reply"},
+    "schema_enforcement_failed" => {500, "The reply never matched its schema"}
   }
 
   @doc """
@@ -143,12 +148,15 @@ defmodule BeamWeaver.Provider.StreamFailure do
   end
 
   @doc """
-  The failure a complete response reports with the finish reason of one of
-  its choices, as `{status, body}`, or `nil` when it reports none.
+  The failure a complete response reports with its stop reason or the finish
+  reason of one of its choices, as `{status, body}`, or `nil` when it reports
+  none.
   """
   @spec response_failure(term()) :: {100..599, map()} | nil
   def response_failure(%{"choices" => choices} = response) when is_list(choices),
     do: finish_reason_failure(response, choices)
+
+  def response_failure(%{"stop_reason" => _reason} = response), do: stop_reason_failure(response, response)
 
   def response_failure(_response), do: nil
 
@@ -206,6 +214,9 @@ defmodule BeamWeaver.Provider.StreamFailure do
 
   defp failure(%{"data" => %{"choices" => choices} = data}) when is_list(choices),
     do: finish_reason_failure(data, choices)
+
+  defp failure(%{"data" => %{"type" => "message_delta", "delta" => %{} = delta} = data}),
+    do: stop_reason_failure(data, delta)
 
   defp failure(_event), do: nil
 
@@ -276,6 +287,13 @@ defmodule BeamWeaver.Provider.StreamFailure do
         nil
     end)
   end
+
+  defp stop_reason_failure(body, %{"stop_reason" => reason}) when is_map_key(@failed_finish_reasons, reason) do
+    {status, message} = Map.fetch!(@failed_finish_reasons, reason)
+    {status, Map.put(body, "error", %{"type" => reason, "message" => "#{message} (stop_reason: #{reason})"})}
+  end
+
+  defp stop_reason_failure(_body, _holder), do: nil
 
   # A code that is an HTTP status, as Gemini's are, is that status.
   defp documented_status(code) when is_integer(code) and code in 400..599, do: code

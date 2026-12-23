@@ -46,18 +46,18 @@ defmodule BeamWeaver.DeepSeek.AdapterContractsTest do
     assert hd(responses["input"])["content"] == [%{"type" => "input_image", "file_id" => "file-api-example"}]
   end
 
-  test "Responses allows developer and tool-output images and rejects unsupported roles and sources" do
+  test "Responses allows system, developer and tool-output images and rejects unsupported roles and sources" do
     image = %{"type" => "input_image", "image_url" => "https://example.test/red.png"}
     model = ResponsesModel.new()
 
-    for role <- ["user", "developer"] do
+    for role <- ["user", "developer", "system"] do
       assert {:ok, _body} =
                ResponsesModel.request_body(model, [],
                  input_items: [%{"type" => "message", "role" => role, "content" => [image]}]
                )
     end
 
-    for role <- ["system", "assistant", %{}, 42, nil] do
+    for role <- ["assistant", %{}, 42, nil] do
       assert {:error, %{type: :invalid_request}} =
                ResponsesModel.request_body(model, [],
                  input_items: [%{"type" => "message", "role" => role, "content" => [image]}]
@@ -384,11 +384,24 @@ defmodule BeamWeaver.DeepSeek.AdapterContractsTest do
     }
 
     cutoff = DateTime.to_unix(~U[2026-10-31 16:00:00Z])
-    assert {:ok, free} = BeamWeaver.DeepSeek.Messages.responses_to_message(Map.put(raw, "created_at", cutoff - 1))
-    assert {:ok, paid} = BeamWeaver.DeepSeek.Messages.responses_to_message(Map.put(raw, "created_at", cutoff))
+    free_again = DateTime.to_unix(~U[2026-11-18 04:00:00Z])
+    at = &BeamWeaver.DeepSeek.Messages.responses_to_message(Map.put(raw, "created_at", &1))
+    assert {:ok, free} = at.(cutoff - 1)
+    assert {:ok, paid} = at.(cutoff)
+    assert {:ok, last_paid} = at.(free_again - 1)
+    assert {:ok, unbilled} = at.(free_again)
+    assert {:ok, undated} = BeamWeaver.DeepSeek.Messages.responses_to_message(raw)
 
-    for message <- [free, paid] do
+    for message <- [free, paid, last_paid, unbilled, undated] do
       assert message.usage_metadata.server_tool_use == %{tool_search: 2, tool_fetch: 1}
+    end
+
+    # DeepSeek stopped billing hosted Search and Fetch on November 18, 2026.
+    assert_in_delta last_paid.usage_metadata.tool_cost, 0.00225, 1.0e-12
+
+    for message <- [unbilled, undated] do
+      refute Map.has_key?(message.usage_metadata, :tool_cost)
+      assert message.usage_metadata.total_cost == free.usage_metadata.total_cost
     end
 
     refute Map.has_key?(free.usage_metadata, :tool_cost)
@@ -414,5 +427,219 @@ defmodule BeamWeaver.DeepSeek.AdapterContractsTest do
   test "a Responses built-in tool given to DeepSeek Chat Completions is an unsupported feature" do
     assert {:error, %{type: :unsupported_feature, details: %{provider: :deepseek, tool_type: "web_search"}}} =
              ChatModel.request_body(ChatModel.new(), [Message.user("Hi")], tools: [%{"type" => "web_search"}])
+  end
+
+  test "DeepSeek's web tools are declared on both APIs and their calls go back with the next turn" do
+    alias BeamWeaver.DeepSeek.Tools
+    tools = [Tools.deepseek_web_search(), Tools.deepseek_read_url()]
+    assert tools == [%{"type" => "deepseek_web_search"}, %{"type" => "deepseek_read_url"}]
+
+    assert {:ok, %{"tools" => ^tools}} = ChatModel.request_body(ChatModel.new(), [Message.user("news?")], tools: tools)
+
+    assert {:ok, %{"tools" => ^tools}} =
+             ResponsesModel.request_body(ResponsesModel.new(), [Message.user("news?")], tools: tools)
+
+    assert {:error, %{type: :unsupported_feature}} =
+             ChatModel.request_body(ChatModel.new(), [Message.user("news?")], tools: [%{"type" => "web_search"}])
+
+    calls = [
+      %{
+        "index" => 0,
+        "calls" => [
+          %{
+            "index" => 0,
+            "id" => "srvtoolu_1",
+            "type" => "deepseek_web_search",
+            "kind" => "search",
+            "action" => %{"type" => "search", "queries" => ["beam news"]},
+            "status" => "completed",
+            "sources" => [%{"type" => "url", "url" => "https://example.test/a", "title" => "A"}]
+          }
+        ]
+      }
+    ]
+
+    annotations = [
+      %{
+        "type" => "url_citation",
+        "url_citation" => %{"url" => "https://example.test/a", "title" => "A", "start_index" => 0, "end_index" => 4}
+      }
+    ]
+
+    raw = %{
+      "id" => "chatcmpl-1",
+      "model" => "deepseek-flash",
+      "choices" => [
+        %{
+          "index" => 0,
+          "finish_reason" => "stop",
+          "message" => %{
+            "role" => "assistant",
+            "content" => "News.",
+            "annotations" => annotations,
+            "server_tool_calls" => calls,
+            "title" => "Beam news"
+          }
+        }
+      ],
+      "usage" => %{
+        "prompt_tokens" => 100,
+        "completion_tokens" => 20,
+        "total_tokens" => 120,
+        "completion_tokens_details" => %{"reasoning_tokens" => 4, "safety_tokens" => 6},
+        "server_tool_use" => %{"tool_search" => 1, "tool_image_search" => 2}
+      }
+    }
+
+    assert {:ok, reply} = BeamWeaver.DeepSeek.Messages.chat_response_to_message(raw)
+    assert reply.response_metadata.server_tool_calls == calls
+    assert reply.response_metadata.annotations == annotations
+    assert reply.response_metadata.title == "Beam news"
+    assert reply.usage_metadata.server_tool_use == %{tool_search: 1, tool_image_search: 2}
+    assert reply.usage_metadata.output_token_details == %{reasoning: 4, safety: 6}
+
+    assert {:ok, %{"messages" => [_user, assistant, _next]}} =
+             ChatModel.request_body(ChatModel.new(), [Message.user("news?"), reply, Message.user("more")], tools: tools)
+
+    assert assistant["server_tool_calls"] == calls
+  end
+
+  test "safety_check and title are sent on both APIs" do
+    for adapter <- [ChatModel, ResponsesModel] do
+      model = adapter.new()
+
+      assert {:ok, body} = adapter.request_body(model, [Message.user("hello")], safety_check: :high, title: true)
+      assert body["safety_check"] == %{"level" => "high"}
+      assert body["title"] == %{"enabled" => true}
+
+      assert {:ok, plain} = adapter.request_body(model, [Message.user("hello")])
+      refute Map.has_key?(plain, "safety_check")
+      refute Map.has_key?(plain, "title")
+
+      assert {:error, %{type: :invalid_request, details: %{param: :safety_check}}} =
+               adapter.request_body(model, [Message.user("hello")], safety_check: :strict)
+    end
+
+    assert {:ok, titled} =
+             BeamWeaver.DeepSeek.Messages.responses_to_message(%{
+               "model" => "deepseek-flash",
+               "status" => "completed",
+               "title" => "Greeting",
+               "output" => []
+             })
+
+    assert titled.response_metadata.title == "Greeting"
+  end
+
+  test "Flash takes an uploaded document on both APIs and images in system messages" do
+    document = ContentBlock.file(file_id: "file-api-1")
+
+    assert {:ok, %{"messages" => [%{"content" => [_text, %{"type" => "file", "file_id" => "file-api-1"}]}]}} =
+             ChatModel.request_body(ChatModel.new(), [Message.user(["Summarize", document])])
+
+    assert {:ok, %{"input" => [%{"content" => [_text, %{"type" => "input_file", "file_id" => "file-api-1"}]}]}} =
+             ResponsesModel.request_body(ResponsesModel.new(), [Message.user(["Summarize", document])])
+
+    inline = ContentBlock.file(data: "JVBERi0=", mime_type: "application/pdf")
+
+    assert {:error, %{type: :unsupported_feature}} =
+             ResponsesModel.request_body(ResponsesModel.new(), [Message.user(["Summarize", inline])])
+
+    image = ContentBlock.image(url: "https://example.test/logo.png")
+
+    assert {:ok, %{"messages" => [%{"role" => "system", "content" => [_, %{"type" => "image_url"}]}, _user]}} =
+             ChatModel.request_body(ChatModel.new(), [Message.system(["Brand guide", image]), Message.user("hi")])
+  end
+
+  test "the DeepSeek catalog names the current Flash version and tool prices" do
+    {:ok, flash} = ProfileRegistry.fetch(:deepseek, "deepseek-flash")
+    assert flash.extra.model_version == "DeepSeek-V4.1-Flash-1214"
+    assert flash.extra.integration_server_tools_free_from == "2026-11-18T04:00:00Z"
+    assert flash.extra.tool_pricing.ocr.price_per_1000_pages == 0.225
+    assert flash.extra.tool_pricing.speech_to_text.price_per_hour == 0.116
+    assert :system in flash.extra.image_input_roles.chat_completions
+  end
+
+  test "a latest_reminder message keeps its role before the user message it belongs to" do
+    reminder = BeamWeaver.DeepSeek.latest_reminder(~D[2026-11-11], location: "Singapore")
+    assert reminder.content == "2026-11-11,Wednesday,Singapore,Web,English"
+
+    assert BeamWeaver.DeepSeek.latest_reminder("2026-11-11", weekday: "星期三", language: "中文", platform: "App").content ==
+             "2026-11-11,星期三,,App,中文"
+
+    assert_raise ArgumentError, fn -> BeamWeaver.DeepSeek.latest_reminder("2026-11-11", language: "中文") end
+
+    earlier = BeamWeaver.DeepSeek.latest_reminder(~D[2026-11-10])
+
+    history = [
+      earlier,
+      Message.user("What is DeepSeek?"),
+      Message.assistant("A model."),
+      reminder,
+      Message.user("News?")
+    ]
+
+    assert {:ok, %{"messages" => messages}} = ChatModel.request_body(ChatModel.new(), history)
+
+    assert Enum.map(messages, & &1["role"]) == ["latest_reminder", "user", "assistant", "latest_reminder", "user"]
+
+    assert Enum.at(messages, 3) == %{
+             "role" => "latest_reminder",
+             "content" => "2026-11-11,Wednesday,Singapore,Web,English"
+           }
+
+    assert {:error, %{type: :invalid_messages, details: %{feature: :latest_reminder}}} =
+             ChatModel.request_body(ChatModel.new(), [Message.user("News?"), reminder])
+
+    assert {:error, %{type: :unsupported_feature, details: %{feature: :latest_reminder}}} =
+             ResponsesModel.request_body(ResponsesModel.new(), [reminder, Message.user("News?")])
+  end
+
+  test "a stream passes DeepSeek's web tool progress on and keeps its calls on the reply" do
+    call = %{"index" => 0, "id" => "srvtoolu_1", "type" => "deepseek_web_search", "kind" => "search"}
+    calls = [%{"index" => 0, "calls" => [Map.put(call, "status", "completed")]}]
+
+    chunks = [
+      %{"index" => 0, "delta" => %{"role" => "assistant"}},
+      %{"index" => 0, "delta" => %{}, "server_tool_event" => %{"type" => "call_started", "step" => 0, "call" => call}},
+      %{
+        "index" => 0,
+        "delta" => %{},
+        "server_tool_event" => %{"type" => "call_completed", "step" => 0, "call" => call}
+      },
+      %{"index" => 0, "delta" => %{"content" => "News."}},
+      %{
+        "index" => 0,
+        "delta" => %{"server_tool_calls" => calls, "title" => "Beam news"},
+        "finish_reason" => "stop"
+      }
+    ]
+
+    sse =
+      Enum.map(chunks, fn choice ->
+        "data: " <> BeamWeaver.JSON.encode!(%{id: "chatcmpl-1", model: "deepseek-flash", choices: [choice]}) <> "\n\n"
+      end)
+
+    model =
+      ChatModel.new(
+        api_key: "test-key",
+        transport: StreamTransport,
+        transport_opts: [handler: fn _body -> sse ++ ["data: [DONE]\n\n"] end]
+      )
+
+    assert {:ok, stream} =
+             ChatModel.stream_typed_events(model, [Message.user("news?")],
+               tools: [BeamWeaver.DeepSeek.Tools.deepseek_web_search()]
+             )
+
+    events = Enum.map(stream, & &1.event)
+
+    assert for(%Events.Custom{payload: %{name: :server_tool_event, payload: event}} <- events, do: event["type"]) ==
+             ["call_started", "call_completed"]
+
+    assert [%Events.Message{message: reply}] = Enum.filter(events, &is_struct(&1, Events.Message))
+    assert Message.text(reply) == "News."
+    assert reply.response_metadata.server_tool_calls == calls
+    assert reply.response_metadata.title == "Beam news"
   end
 end

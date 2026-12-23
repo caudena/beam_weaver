@@ -146,6 +146,7 @@ defmodule BeamWeaver.Examples.Support do
       timeout: @live_model_timeout
     ]
     |> maybe_put_zai_defaults()
+    |> maybe_put_moonshot_defaults()
   end
 
   def api_key do
@@ -248,6 +249,12 @@ defmodule BeamWeaver.Examples.Support do
     else
       _other -> opts
     end
+  end
+
+  # Kimi thinks at its highest effort by default, which can use up the output
+  # cap before the answer starts.
+  defp maybe_put_moonshot_defaults(opts) do
+    if provider() == "moonshot", do: Keyword.put_new(opts, :reasoning_effort, :low), else: opts
   end
 
   defp takes_effort?(profile, effort) do

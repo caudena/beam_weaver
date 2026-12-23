@@ -398,7 +398,7 @@ defmodule BeamWeaver.DeepSeek.ModelTest do
           {:top_logprobs, -1},
           {:top_logprobs, 21},
           {:top_logprobs, 1.5},
-          {:user, "spaces are invalid"}
+          {:user, String.duplicate("a", 513)}
         ] do
       assert {:error, error} =
                ResponsesModel.request_body(model, [Message.user("hello")], [{param, value}])

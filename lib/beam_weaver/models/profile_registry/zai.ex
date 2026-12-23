@@ -34,9 +34,39 @@ defmodule BeamWeaver.Models.ProfileRegistry.ZAI do
     x_log_id_header: "x-log-id",
     cost_currency: "USD",
     pricing_source_url: @pricing_source_url,
-    pricing_last_checked: "2026-10-19",
+    pricing_last_checked: "2026-12-19",
     tool_pricing: %{web_search: %{price_per_request: 0.01}}
   }
+
+  # GLM-5.4 reads text, images, video and files, thinks on every request, and
+  # keeps replayed reasoning in context unless a request sets
+  # `thinking: %{type: "enabled", clear_thinking: true}`.
+  @glm_5_4 Profile.new(
+             Map.merge(@common_profile, %{
+               provider: :zai,
+               id: "glm-5.4",
+               name: "GLM-5.4",
+               release_date: "2026-11-23",
+               last_updated: "2026-12-19",
+               image_inputs: true,
+               image_url_inputs: true,
+               video_inputs: true,
+               pdf_inputs: true,
+               attachment: true,
+               reasoning_effort_levels: [:low, :high, :max],
+               reasoning_effort_default: :max,
+               extra:
+                 Map.merge(@common_extra, %{
+                   thinking_modes: [:enabled],
+                   clear_thinking_default: false,
+                   default_max_tokens: 65_536,
+                   native_multimodal: true,
+                   input_price_per_mtok: 1.40,
+                   cached_input_price_per_mtok: 0.26,
+                   output_price_per_mtok: 4.40
+                 })
+             })
+           )
 
   @glm_5_3 Profile.new(
              Map.merge(@common_profile, %{
@@ -130,7 +160,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.ZAI do
       name: "GLM-5.3-FlashX-Legal",
       release_date: "2026-11-02",
       last_updated: "2026-11-12",
-      extra: Map.put(@glm_5_3_flashx.extra, :pricing_last_checked, "2026-11-12")
+      extra: @glm_5_3_flashx.extra
   }
 
   @glm_5_2 Profile.new(
@@ -174,6 +204,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.ZAI do
 
   @profiles Map.new(
               [
+                {{:zai, "glm-5.4"}, @glm_5_4},
                 {{:zai, "glm-5.3"}, @glm_5_3},
                 {{:zai, "glm-5.3-flash"}, @glm_5_3_flash},
                 {{:zai, "glm-5.3-flashx"}, @glm_5_3_flashx},
@@ -208,7 +239,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.ZAI do
            provider: :zai,
            model: model,
            supported: @supported_models,
-           expected: "zai:glm-5.3"
+           expected: "zai:glm-5.4"
          })}
     end
   end

@@ -577,4 +577,40 @@ defmodule BeamWeaver.ZAI.ChatModelTest do
       handler: fn args, _opts -> args end
     )
   end
+
+  test "GLM-5.4 resolves as a multimodal model that always thinks" do
+    model = BeamWeaver.Models.init_chat_model!("zai:glm-5.4")
+    profile = model.profile
+
+    assert profile.release_date == "2026-11-23"
+    assert profile.max_input_tokens == 1_000_000
+    assert profile.max_output_tokens == 131_072
+    assert profile.image_inputs and profile.video_inputs and profile.pdf_inputs
+    assert profile.reasoning_effort_levels == [:low, :high, :max]
+    assert profile.reasoning_effort_default == :max
+    assert profile.extra.thinking_modes == [:enabled]
+    assert profile.extra.clear_thinking_default == false
+
+    assert %{input_price_per_mtok: 1.4, cached_input_price_per_mtok: 0.26, output_price_per_mtok: 4.4} = profile.extra
+
+    image = %{type: :image, url: "https://example.test/chart.png"}
+
+    assert {:ok, %{"model" => "glm-5.4", "reasoning_effort" => "low", "thinking" => thinking} = body} =
+             ChatModel.request_body(model, [Message.user([%{type: :text, text: "Read this"}, image])],
+               reasoning_effort: :low,
+               thinking: %{type: :enabled, clear_thinking: true}
+             )
+
+    assert thinking == %{"type" => "enabled", "clear_thinking" => true}
+    assert [%{"content" => [_text, %{"type" => "image_url"}]}] = body["messages"]
+
+    assert {:error, %{type: :unsupported_model_param}} =
+             ChatModel.request_body(model, [Message.user("hi")], thinking: %{type: :disabled})
+
+    assert {:error, %{type: :unsupported_model_param}} =
+             ChatModel.request_body(model, [Message.user("hi")], reasoning_effort: :medium)
+
+    assert {:error, %{details: %{expected: "zai:glm-5.4"}}} =
+             BeamWeaver.Models.ProfileRegistry.fetch(:zai, "glm-9")
+  end
 end

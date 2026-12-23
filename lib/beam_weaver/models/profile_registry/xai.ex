@@ -12,12 +12,20 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
     "grok-4-fast-reasoning" => %{replacement: "grok-4.3", reasoning_effort: "low"},
     "grok-4-fast-non-reasoning" => %{replacement: "grok-4.3", reasoning_effort: "none"},
     "grok-4-0709" => %{replacement: "grok-4.3", reasoning_effort: "low"},
-    "grok-code-fast-1" => %{replacement: "grok-build-0.1"},
     "grok-3" => %{replacement: "grok-4.3", reasoning_effort: "none"},
-    "grok-imagine-image-pro" => %{replacement: "grok-imagine-image-quality"}
+    # Both image slugs are served by grok-imagine-image-2.0 at low quality since 2026-11-02.
+    "grok-imagine-image-pro" => %{replacement: "grok-imagine-image-2.0"},
+    # grok-build-0.1 reached end of life on 2026-11-19 with no named successor;
+    # xAI recommends Grok 4.7 for code.
+    "grok-build-0.1" => %{replacement: "grok-4.7", retired_at: "2026-11-19"},
+    "grok-code-fast-1" => %{replacement: "grok-4.7", retired_at: "2026-11-19"},
+    "grok-code-fast" => %{replacement: "grok-4.7", retired_at: "2026-11-19"},
+    "grok-code-fast-1-0825" => %{replacement: "grok-4.7", retired_at: "2026-11-19"}
   }
 
   @xai_chat_aliases %{
+    "grok-4.7-latest" => "grok-4.7",
+    "grok-4.6-latest" => "grok-4.6",
     "grok-4.5-latest" => "grok-4.5",
     "grok-build-latest" => "grok-4.5",
     "grok-latest" => "grok-4.3",
@@ -55,13 +63,21 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
     "grok-4.20-beta-latest" => "grok-4.20-0309-reasoning",
     "grok-4.20-beta-latest-reasoning" => "grok-4.20-0309-reasoning",
     "grok-4.20-beta-reasoning" => "grok-4.20-0309-reasoning",
+    "grok-4.20-experimental-beta-0304-reasoning" => "grok-4.20-0309-reasoning",
+    "grok-4.20-experimental-beta-0304" => "grok-4.20-0309-reasoning",
+    "grok-4.20-experimental-beta-reasoning-latest" => "grok-4.20-0309-reasoning",
+    "grok-4.20-experimental-beta-latest" => "grok-4.20-0309-reasoning",
+    "grok-4.20-reasoning-gv2" => "grok-4.20-0309-reasoning",
     "grok-4.20-non-reasoning" => "grok-4.20-0309-non-reasoning",
     "grok-4.20-non-reasoning-latest" => "grok-4.20-0309-non-reasoning",
     "grok-4.20-beta-non-reasoning" => "grok-4.20-0309-non-reasoning",
     "grok-4.20-beta-latest-non-reasoning" => "grok-4.20-0309-non-reasoning",
     "grok-4.20-beta-0309-non-reasoning" => "grok-4.20-0309-non-reasoning",
-    "grok-code-fast" => "grok-build-0.1",
-    "grok-code-fast-1-0825" => "grok-build-0.1",
+    "grok-4.20-experimental-beta-0304-non-reasoning" => "grok-4.20-0309-non-reasoning",
+    "grok-4.20-experimental-beta-non-reasoning-latest" => "grok-4.20-0309-non-reasoning",
+    "grok-4.20-non-reasoning-gv2" => "grok-4.20-0309-non-reasoning",
+    "grok-4.20-multi-agent-experimental-beta-0304" => "grok-4.20-multi-agent-0309",
+    "grok-4.20-multi-agent-experimental-beta-latest" => "grok-4.20-multi-agent-0309",
     "grok-4.20-multi-agent" => "grok-4.20-multi-agent-0309",
     "grok-4.20-multi-agent-latest" => "grok-4.20-multi-agent-0309",
     "grok-4.20-multi-agent-beta-latest" => "grok-4.20-multi-agent-0309",
@@ -138,7 +154,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
             higher_context_cached_input_price_per_mtok: 1.00,
             higher_context_output_price_per_mtok: 12.00,
             cost_currency: "USD",
-            pricing_source_url: "https://docs.x.ai/developers/pricing",
             pricing_modes: [:standard, :priority],
             priority_processing_price_multiplier: 2.0,
             priority_processing_service_tier: :priority,
@@ -169,11 +184,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
             higher_context_cached_input_price_per_mtok: 1.00,
             higher_context_output_price_per_mtok: 12.00,
             cost_currency: "USD",
-            pricing_source_url: "https://docs.x.ai/developers/pricing",
             pricing_modes: [:standard, :priority],
             priority_processing_price_multiplier: 2.0,
             priority_processing_service_tier: :priority,
-            regions: ["us-east-1", "us-west-2"]
+            regions: ["us-east-1", "us-west-2", "us-central-1"]
           }
         })
       ),
@@ -187,8 +201,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
           max_input_tokens: 500_000,
           max_output_tokens: 30_000,
           reasoning_effort_default: :high,
-          reasoning_effort_levels: [:low, :medium, :high],
+          reasoning_effort_levels: [:low, :medium, :high, :xhigh],
           extra: %{
+            # xAI accepts xhigh on Grok 4.5 and runs it as high.
+            reasoning_effort_aliases: %{xhigh: :high},
             input_price_per_mtok: 2.00,
             cached_input_price_per_mtok: 0.30,
             output_price_per_mtok: 6.00,
@@ -197,7 +213,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
             higher_context_cached_input_price_per_mtok: 0.60,
             higher_context_output_price_per_mtok: 12.00,
             cost_currency: "USD",
-            pricing_source_url: "https://docs.x.ai/developers/pricing",
             pricing_modes: [:standard, :priority],
             priority_processing_price_multiplier: 2.0,
             priority_processing_service_tier: :priority,
@@ -214,7 +229,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
           last_updated: "2026-05-01",
           max_input_tokens: 1_000_000,
           max_output_tokens: 30_000,
-          extra: @grok_4_20_extra
+          reasoning_effort_default: :low,
+          reasoning_effort_levels: [:none, :low, :medium, :high, :xhigh],
+          extra: Map.put(@grok_4_20_extra, :regions, ["us-east-1", "eu-west-1", "us-west-2"])
         })
       ),
     {:xai, "grok-4.20-0309-reasoning"} =>
@@ -242,26 +259,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
           extra: @grok_4_20_extra
         })
       ),
-    {:xai, "grok-build-0.1"} =>
-      Profile.new(
-        Map.merge(@grok_profile, %{
-          id: "grok-build-0.1",
-          name: "Grok Build 0.1",
-          release_date: "2026-03-09",
-          last_updated: "2026-03-09",
-          max_input_tokens: 256_000,
-          max_output_tokens: 30_000,
-          extra: %{
-            input_price_per_mtok: 1.00,
-            cached_input_price_per_mtok: 0.20,
-            output_price_per_mtok: 2.00,
-            higher_context_pricing_threshold_tokens: 200_000,
-            higher_context_input_price_per_mtok: 2.00,
-            higher_context_cached_input_price_per_mtok: 0.40,
-            higher_context_output_price_per_mtok: 4.00
-          }
-        })
-      ),
     {:xai, "grok-4.20-multi-agent-0309"} =>
       Profile.new(
         Map.merge(@grok_profile, %{
@@ -278,9 +275,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
   @profiles Map.new(@profiles, fn {key, profile} ->
               extra =
                 Map.merge(profile.extra, %{
-                  pricing_last_checked: "2026-10-19",
-                  pricing_source_url: "https://docs.x.ai/developers/pricing",
+                  pricing_last_checked: "2026-12-19",
+                  pricing_source_url: "https://docs.grok.com/developers/pricing",
                   higher_context_threshold_inclusive: true,
+                  # Batch takes 20% off every token type on all current text models.
+                  batch_discount_rate: 0.20,
                   tool_pricing: %{
                     web_search: %{price_per_1000_calls: 5.0},
                     x_search: %{price_per_1000_posts: 5.0, price_per_1000_profiles: 10.0},
@@ -306,7 +305,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.XAI do
           :xai,
           model,
           "xAI model is retired or redirected",
-          Map.put(metadata, :retired_at, "2026-05-15T12:00:00-07:00")
+          Map.put_new(metadata, :retired_at, "2026-05-15T12:00:00-07:00")
         )
 
       reason = @xai_non_chat_models[model] ->

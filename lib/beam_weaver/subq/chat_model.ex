@@ -27,6 +27,7 @@ defmodule BeamWeaver.SubQ.ChatModel do
             presence_penalty: nil,
             frequency_penalty: nil,
             metadata: nil,
+            prompt_cache_key: nil,
             stream_usage: true,
             streaming: false,
             include_response_headers: false,
@@ -52,9 +53,40 @@ defmodule BeamWeaver.SubQ.ChatModel do
       {cap, body} = Map.pop(body, "max_completion_tokens")
 
       {:ok,
-       body |> BeamWeaver.MapShape.put_optional("max_tokens", cap) |> ChatCompletionsWire.put_stream_usage(model, opts)}
+       body
+       |> BeamWeaver.MapShape.put_optional("max_tokens", cap)
+       |> replay_reasoning(messages)
+       |> ChatCompletionsWire.put_stream_usage(model, opts)}
     end
   end
+
+  # Savant returns its reasoning as an opaque encrypted string. Each assistant
+  # turn goes back with the string it came with, unchanged, so the model keeps
+  # its earlier reasoning.
+  defp replay_reasoning(%{"messages" => wire} = body, messages) when is_list(messages) do
+    tokens =
+      for %BeamWeaver.Core.Message{role: :assistant} = message <- messages,
+          do: BeamWeaver.MapAccess.get(message.response_metadata, :encrypted_reasoning)
+
+    assistants = Enum.count(wire, &(&1["role"] == "assistant"))
+
+    if assistants == length(tokens) and Enum.any?(tokens) do
+      {wire, _rest} =
+        Enum.map_reduce(wire, tokens, fn
+          %{"role" => "assistant"} = message, [token | rest] ->
+            {BeamWeaver.MapShape.put_optional(message, "reasoning", token), rest}
+
+          message, rest ->
+            {message, rest}
+        end)
+
+      %{body | "messages" => wire}
+    else
+      body
+    end
+  end
+
+  defp replay_reasoning(body, _messages), do: body
 
   defp validate(body) do
     cond do
@@ -98,14 +130,27 @@ defmodule BeamWeaver.SubQ.ChatModel do
     with {:ok, message} <- ChatCompletions.Messages.response_to_message(response) do
       reasoning = get_in(response, ["choices", Access.at(0), "message", "reasoning"])
 
+      # The reasoning is ciphertext: kept for the next turn, never shown.
       metadata =
         message.response_metadata
         |> Map.merge(%{model_provider: "subq", provider: :subq, api: :chat_completions})
-        |> BeamWeaver.MapShape.put_optional(:reasoning_content, reasoning)
+        |> BeamWeaver.MapShape.put_optional(:encrypted_reasoning, reasoning)
 
-      {:ok, %{message | metadata: metadata, response_metadata: metadata}}
+      message = %{message | metadata: metadata, response_metadata: metadata}
+
+      {:ok,
+       put_image_tokens(message, get_in(response, ["usage", "prompt_tokens_details", "multimodal_tokens", "image"]))}
     end
   end
+
+  # Image tokens bill at their own rate. SubQ reports them apart from the
+  # OpenAI-style details, inside the prompt tokens.
+  defp put_image_tokens(%{usage_metadata: %{} = usage} = message, count) when is_integer(count) do
+    details = Map.put(usage[:input_token_details] || %{}, :image, count)
+    %{message | usage_metadata: Map.put(usage, :input_token_details, details)}
+  end
+
+  defp put_image_tokens(message, _count), do: message
 
   @impl true
   def stream_metadata(model, body, opts) do

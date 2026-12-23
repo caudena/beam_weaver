@@ -42,6 +42,8 @@ those branches deterministically without forcing provider failures.
 Retries transient provider failures. Defaults are two retries after the first
 attempt, zero initial delay, backoff 2.0, a 5,000 ms maximum delay and no jitter.
 Set a nonzero delay and jitter for a shared production service.
+When a provider's error carries a `Retry-After`, the wait before the next
+attempt is at least that long, up to the maximum delay.
 
 `retry_on:` accepts `:transient`, `:error`, error types or a predicate.
 `:error` still respects explicit `retryable: false`. Authentication, invalid

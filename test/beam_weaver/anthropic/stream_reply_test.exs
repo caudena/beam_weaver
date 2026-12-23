@@ -51,6 +51,41 @@ defmodule BeamWeaver.Anthropic.StreamReplyTest do
   @thinking %{"type" => "thinking", "thinking" => "The order needs a lookup.", "signature" => "sig_1"}
   @lookup %{"type" => "tool_use", "id" => "toolu_1", "name" => "lookup_order", "input" => %{"order_id" => "A-1001"}}
 
+  test "a reply that never matched its schema fails as a retryable error, streamed or not, and its tool calls don't run" do
+    unmatched = message("msg_1", [@lookup], "schema_enforcement_failed")
+    user = [Message.user("Where is order A-1001?")]
+    model = model(script: [unmatched, unmatched, unmatched])
+
+    assert {:error, %Error{} = invoked} = ChatModel.invoke(model, user)
+    assert {:error, %Error{} = streamed} = model.__struct__.stream_response(model, user)
+    assert {:ok, events} = ChatModel.stream_typed_events(model, user)
+    events = Enum.to_list(events)
+    assert [%Error{} = event] = for(%Envelope{event: %Events.Error{error: error}} <- events, do: error)
+    refute Enum.any?(events, &match?(%Envelope{event: %Events.Message{}}, &1))
+
+    for error <- [invoked, streamed, event] do
+      assert error.type == :server_error
+      assert error.details.retryable
+      assert error.message =~ "stop_reason: schema_enforcement_failed"
+    end
+
+    for _request <- 1..3, do: assert_received({:request, _json})
+
+    {:ok, agent} =
+      BeamWeaver.Agent.build(
+        name: "orders",
+        model: model(script: [unmatched, message("msg_2", [%{"type" => "text", "text" => "It shipped."}], "end_turn")]),
+        tools: [LookupOrder],
+        middleware: [{BeamWeaver.Agent.Middleware.ModelRetry, max_retries: 1, initial_delay: 0}]
+      )
+
+    assert {:ok, %{messages: messages}} = BeamWeaver.Agent.invoke(agent, %{messages: user})
+    assert [%{role: :user}, %{role: :assistant, tool_calls: []}] = messages
+    assert_received {:request, first}
+    assert_received {:request, second}
+    assert first["messages"] == second["messages"]
+  end
+
   test "a typed stream ends with the reply a call without streaming returns, then Done" do
     reply = message("msg_1", [@thinking, %{"type" => "text", "text" => "Let me check."}, @lookup], "tool_use")
     model = model(script: [reply, reply])
