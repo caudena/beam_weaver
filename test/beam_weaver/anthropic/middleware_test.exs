@@ -29,7 +29,7 @@ defmodule BeamWeaver.Anthropic.MiddlewareTest do
     assert Bash.new() |> Bash.call_opts() == [tools: [%{"type" => "bash_20250124", "name" => "bash"}]]
 
     assert FileSearch.new() |> FileSearch.call_opts() == [
-             tools: [%{"type" => "tool_search_tool_bm25_20251119"}]
+             tools: [%{"type" => "tool_search_tool_bm25_20251119", "name" => "tool_search_tool_bm25"}]
            ]
   end
 end

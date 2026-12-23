@@ -40,6 +40,10 @@ defmodule BeamWeaver.DeepSeek.Client do
             balance_endpoint: @default_base_url <> "/user/balance",
             search_endpoint: @default_base_url <> "/v1/tools/search",
             fetch_endpoint: @default_base_url <> "/v1/tools/fetch",
+            files_endpoint: @default_base_url <> "/files",
+            ocr_endpoint: @default_base_url <> "/v1/tools/ocr",
+            speech_to_text_endpoint: @default_base_url <> "/v1/tools/asr",
+            text_to_speech_endpoint: @default_base_url <> "/v1/tools/tts",
             anthropic_messages_endpoint: @default_base_url <> "/anthropic/v1/messages",
             api_key: nil,
             default_headers: [],
@@ -101,6 +105,10 @@ defmodule BeamWeaver.DeepSeek.Client do
       balance_endpoint: Keyword.get(opts, :balance_endpoint, endpoint(base_url, "user/balance")),
       search_endpoint: Keyword.get(opts, :search_endpoint, endpoint(api_root, "v1/tools/search")),
       fetch_endpoint: Keyword.get(opts, :fetch_endpoint, endpoint(api_root, "v1/tools/fetch")),
+      files_endpoint: Keyword.get(opts, :files_endpoint, endpoint(api_root, "files")),
+      ocr_endpoint: Keyword.get(opts, :ocr_endpoint, endpoint(api_root, "v1/tools/ocr")),
+      speech_to_text_endpoint: Keyword.get(opts, :speech_to_text_endpoint, endpoint(api_root, "v1/tools/asr")),
+      text_to_speech_endpoint: Keyword.get(opts, :text_to_speech_endpoint, endpoint(api_root, "v1/tools/tts")),
       anthropic_messages_endpoint:
         Keyword.get(
           opts,
@@ -272,6 +280,156 @@ defmodule BeamWeaver.DeepSeek.Client do
     |> ResponseDecoder.json(opts)
   end
 
+  @file_purposes ~w(user_data text_recognition rich_layout_recognition)
+  @file_opts [:filename, :purpose, :content_type, :expires_after]
+
+  @doc """
+  Uploads a file to DeepSeek's Files API and returns its file object, whose
+  `"id"` a message can reference.
+
+  `data` is the file's bytes. `filename:` is required. `purpose:` is
+  `:user_data` (the default) for an image, plain text, a spreadsheet or an
+  ebook, and `:text_recognition` or `:rich_layout_recognition` for a document
+  DeepSeek parses during the upload (PDF, Word, PowerPoint or a scanned
+  image), which is billed per page. `expires_after:` is a lifetime in seconds,
+  from 3,600 to 2,592,000; without it the file is kept.
+
+  Parsing happens before the reply, so give a document a longer `timeout:`
+  than the client's (DeepSeek allows an upload 120 seconds).
+  """
+  @spec upload_file(t(), binary(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def upload_file(%__MODULE__{} = client, data, opts) when is_binary(data) and is_list(opts) do
+    {file_opts, opts} = Keyword.split(opts, @file_opts)
+    purpose = file_opts |> Keyword.get(:purpose, "user_data") |> to_string()
+
+    with :ok <- validate_file(file_opts, purpose, @file_purposes),
+         {:ok, expiry} <- file_expiry(file_opts[:expires_after]) do
+      # DeepSeek reads `purpose` before the file.
+      fields = [{"purpose", purpose}] ++ expiry ++ [{"file", file_part(data, file_opts)}]
+
+      client
+      |> http(client.files_endpoint, opts)
+      |> HTTPClient.post_multipart(fields, opts)
+      |> ResponseDecoder.json(opts)
+    end
+  end
+
+  @doc """
+  Lists uploaded files. `params` takes `after` (a file ID cursor), `limit`
+  (1 to 1,000), `order` (`asc` or `desc`) and `purpose`.
+  """
+  @spec list_files(t(), map() | keyword(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def list_files(%__MODULE__{} = client, params \\ %{}, opts \\ []) do
+    query =
+      params
+      |> Map.new(fn {key, value} -> {to_string(key), to_string(value)} end)
+      |> URI.encode_query()
+
+    endpoint = if query == "", do: client.files_endpoint, else: client.files_endpoint <> "?" <> query
+    client |> http(endpoint, opts) |> HTTPClient.get(opts) |> ResponseDecoder.json(opts)
+  end
+
+  @doc "Returns the file object of an uploaded file."
+  @spec retrieve_file(t(), String.t(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def retrieve_file(%__MODULE__{} = client, file_id, opts \\ []) when is_binary(file_id),
+    do: client |> http(file_endpoint(client, file_id), opts) |> HTTPClient.get(opts) |> ResponseDecoder.json(opts)
+
+  @doc "Deletes an uploaded file. Your application owns the lifetime of what it uploads."
+  @spec delete_file(t(), String.t(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def delete_file(%__MODULE__{} = client, file_id, opts \\ []) when is_binary(file_id),
+    do: client |> http(file_endpoint(client, file_id), opts) |> HTTPClient.delete(opts) |> ResponseDecoder.json(opts)
+
+  @doc """
+  Recognizes the text of a PDF, Word or PowerPoint document or an image and
+  returns it page by page, without storing the file.
+
+  `data` is the file's bytes and `filename:` is required. `purpose:` is
+  `:text_recognition` (the default), which reads the text of Word and
+  PowerPoint files directly, or `:rich_layout_recognition`, which recognizes
+  every page. A successful recognition costs $0.225 per 1,000 pages.
+  """
+  @spec ocr(t(), binary(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def ocr(%__MODULE__{} = client, data, opts) when is_binary(data) and is_list(opts) do
+    {file_opts, opts} = Keyword.split(opts, @file_opts)
+    purpose = file_opts |> Keyword.get(:purpose, "text_recognition") |> to_string()
+
+    with :ok <- validate_file(file_opts, purpose, @file_purposes -- ["user_data"]) do
+      client
+      |> http(client.ocr_endpoint, opts)
+      |> HTTPClient.post_multipart([{"file", file_part(data, file_opts)}, {"purpose", purpose}], opts)
+      |> ResponseDecoder.json(opts)
+    end
+  end
+
+  @doc """
+  Transcribes an audio file and returns `"text"`, `"duration_ms"` and
+  `"request_id"`.
+
+  `data` is 16-bit PCM WAV or Ogg Opus audio of at most 8 MiB and 120
+  seconds, and `filename:` is required.
+  """
+  @spec speech_to_text(t(), binary(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def speech_to_text(%__MODULE__{} = client, data, opts) when is_binary(data) and is_list(opts) do
+    {file_opts, opts} = Keyword.split(opts, @file_opts)
+
+    with :ok <- validate_file(file_opts, nil, [nil]) do
+      client
+      |> http(client.speech_to_text_endpoint, opts)
+      |> HTTPClient.post_multipart([{"file", file_part(data, file_opts)}], opts)
+      |> ResponseDecoder.json(opts)
+    end
+  end
+
+  @doc """
+  Reads text aloud and returns `%{audio: bytes, content_type: type}`.
+
+  The native body takes `text` (required), `voice_id` (`"stella"` or
+  `"tide"`), `format` (`"wav"`, the default, or `"pcm"` for raw 16-bit mono
+  PCM at 24 kHz) and `filter_markdown`.
+  """
+  @spec text_to_speech(t(), map(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def text_to_speech(%__MODULE__{} = client, body, opts \\ []) when is_map(body) do
+    client
+    |> http(client.text_to_speech_endpoint, opts)
+    |> HTTPClient.post_json(body, opts)
+    |> ResponseDecoder.binary(opts)
+  end
+
+  defp file_endpoint(client, file_id), do: client.files_endpoint <> "/" <> URI.encode(file_id, &URI.char_unreserved?/1)
+
+  defp file_part(data, file_opts),
+    do: {:file, data, Keyword.take(file_opts, [:filename, :content_type])}
+
+  defp validate_file(file_opts, purpose, purposes) do
+    cond do
+      not is_binary(file_opts[:filename]) or file_opts[:filename] == "" ->
+        file_error("DeepSeek file requests need filename:", :filename, file_opts[:filename])
+
+      purpose not in purposes ->
+        file_error("DeepSeek file purpose is not supported here", :purpose, purpose, supported: purposes)
+
+      true ->
+        :ok
+    end
+  end
+
+  defp file_expiry(nil), do: {:ok, []}
+
+  defp file_expiry(seconds) when is_integer(seconds) and seconds in 3_600..2_592_000,
+    do: {:ok, [{"expires_after[anchor]", "created_at"}, {"expires_after[seconds]", seconds}]}
+
+  defp file_expiry(value),
+    do: file_error("DeepSeek expires_after is a number of seconds from 3600 to 2592000", :expires_after, value)
+
+  defp file_error(message, param, value, details \\ []) do
+    {:error,
+     Error.new(
+       :invalid_request,
+       message,
+       Enum.into(details, %{provider: :deepseek, param: param, value: inspect(value)})
+     )}
+  end
+
   @doc """
   Sends a native JSON request and returns the decoded provider payload or a tagged HTTP/transport error.
   """
@@ -382,15 +540,30 @@ defmodule BeamWeaver.DeepSeek.Client do
   # Parses a batch of a live Chat Completions stream, holding its `Done`
   # events back for the complete reply that ends the stream.
   defp deepseek_chat_typed_events(events, state) do
-    events
-    |> OpenAICompatibleStreaming.typed_events(%{
-      provider: :deepseek,
-      choice_usage: false,
-      include_chunk_id: true,
-      reasoning_index: 0,
-      unknown_delta_key: :deepseek_delta
-    })
-    |> OpenAICompatibleStreaming.hold_events(events, state)
+    typed =
+      OpenAICompatibleStreaming.typed_events(events, %{
+        provider: :deepseek,
+        choice_usage: false,
+        include_chunk_id: true,
+        reasoning_index: 0,
+        unknown_delta_key: :deepseek_delta
+      })
+
+    OpenAICompatibleStreaming.hold_events(server_tool_events(events) ++ typed, events, state)
+  end
+
+  # While DeepSeek runs its web tools it reports each step next to the choice's
+  # delta: `step_reasoning_done`, `call_started` and `call_completed`. They
+  # are passed on as custom events named `:server_tool_event`.
+  defp server_tool_events(events) do
+    for %{"data" => %{"choices" => choices}} <- events,
+        is_list(choices),
+        %{"server_tool_event" => %{} = event} <- choices do
+      BeamWeaver.Stream.envelope(
+        %BeamWeaver.Stream.Events.Custom{payload: %{name: :server_tool_event, payload: event}},
+        metadata: %{provider: :deepseek}
+      )
+    end
   end
 
   # Ends a live Chat Completions stream with the complete reply: the response

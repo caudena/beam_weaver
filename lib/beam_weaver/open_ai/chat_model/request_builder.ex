@@ -28,6 +28,9 @@ defmodule BeamWeaver.OpenAI.ChatModel.RequestBuilder do
   # `:response_id` returns the id of an assistant reply that provider stored,
   # which `use_previous_response_id: true` continues from (default: OpenAI's).
   def request_body(model, messages, opts \\ [], config \\ []) do
+    # Collected before a stored response trims the history: a tool message
+    # that answers a client video call goes back as a video output item.
+    client_video_calls = Messages.Request.client_video_calls(messages)
     {messages, previous_response_id} = previous_response_context(messages, opts, config)
 
     store = effective_store(model, opts)
@@ -39,7 +42,8 @@ defmodule BeamWeaver.OpenAI.ChatModel.RequestBuilder do
          :ok <- validate_request_params(model, opts, profile),
          :ok <- validate_gpt6_options(model, opts),
          :ok <- ModelPolicy.validate_reasoning_effort(profile, reasoning_option(model, opts)),
-         {:ok, message_input} <- Messages.to_responses_input(messages, store: store),
+         {:ok, message_input} <-
+           Messages.to_responses_input(messages, store: store, client_video_calls: client_video_calls),
          {:ok, input_items} <- Messages.normalize_input_items(Keyword.get(opts, :input_items)),
          {:ok, structured_output} <- StructuredOutput.format(opts) do
       input = developer_messages(message_input, model_name) ++ input_items
@@ -80,7 +84,7 @@ defmodule BeamWeaver.OpenAI.ChatModel.RequestBuilder do
     end
   end
 
-  # GPT-6.2 appends top-level instructions after input. System messages belong
+  # GPT-6.2 and later append top-level instructions after input. System messages belong
   # in the history as developer messages so a stable prefix stays cacheable.
   defp developer_messages(input, model_name) do
     if ModelPolicy.gpt62?(model_name) do
@@ -161,6 +165,7 @@ defmodule BeamWeaver.OpenAI.ChatModel.RequestBuilder do
     sampling = Enum.reject([:temperature, :top_p, :top_logprobs], &is_nil(option(model, opts, &1)))
 
     with :ok <- ModelPolicy.validate_gpt6_effort(model_name, reasoning, reasoning_effort(reasoning)),
+         :ok <- ModelPolicy.validate_reasoning_mode(model_name, reasoning),
          :ok <- ModelPolicy.validate_gpt6_sampling(model_name, reasoning, sampling) do
       if ModelPolicy.gpt6?(model_name) and not ModelPolicy.none_reasoning?(reasoning) and
            "message.output_text.logprobs" in List.wrap(Keyword.get(opts, :include)) do

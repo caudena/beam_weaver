@@ -45,12 +45,14 @@ defmodule BeamWeaver.SubQ.DecisionModel do
   def evaluate(model, input, opts) do
     id = Keyword.get(opts, :model, model.model)
 
-    with :ok <- DecisionModel.check_options(opts, [:model, :max_bytes, :max_depth, :max_items], "SubQ Snap"),
+    with :ok <- DecisionModel.check_options(opts, [:model, :max_bytes, :max_depth, :max_items, :store], "SubQ Snap"),
+         :ok <- validate_store(opts[:store]),
          :ok <- Provider.check_model(id, :decision),
          {:ok, _bounds} <- Validation.measure(input, opts),
          {:ok, data} <- State.json(input, preserve_message_shape: true),
          :ok <- validate_input(data) do
-      body = Map.put(data, "model", id)
+      # `store: false` keeps the request's inputs and outputs out of SubQ's storage.
+      body = data |> Map.put("model", id) |> BeamWeaver.MapShape.put_optional("store", opts[:store])
       DecisionModel.traced("subq", "SubQ.#{id}", body, opts, fn -> evaluate_body(model, body, opts) end)
     end
   end
@@ -60,12 +62,22 @@ defmodule BeamWeaver.SubQ.DecisionModel do
     http = OpenAICompatibleClient.http(:subq, model, model.endpoint, opts, [])
 
     with {:ok, reply} <- SystemOne.evaluate(http, body, opts, "x-request-id") do
-      # Snap bills image and text tokens at different rates but reports only their sum.
-      cost = if body["images"] in [nil, []], do: UsageCost.calculate(model.profile, reply.usage)
+      cost = cost(model.profile, reply.usage, body["images"] not in [nil, []])
 
       {:ok,
        %{reply | latency_ms: System.monotonic_time(:millisecond) - started, metadata: %{provider: :subq, cost: cost}}}
     end
+  end
+
+  defp validate_store(store) when is_nil(store) or is_boolean(store), do: :ok
+  defp validate_store(_store), do: invalid("Snap store must be true or false")
+
+  # Snap counts image tokens inside the input tokens and reports them
+  # separately when it can; without that count a request with images has no
+  # estimate.
+  defp cost(profile, usage, images?) do
+    if not images? or is_integer(get_in(usage, [:input_token_details, :image])),
+      do: UsageCost.calculate(profile, usage, at: DateTime.utc_now())
   end
 
   defp validate_input(%{"state" => state, "questions" => questions} = input)
@@ -90,7 +102,7 @@ defmodule BeamWeaver.SubQ.DecisionModel do
 
   defp question(%{"type" => type, "instructions" => instructions} = q)
        when is_binary(instructions) or is_list(instructions) or is_map(instructions) do
-    if SystemOne.valid_criteria?(type, q["criteria"], 2..10_000),
+    if SystemOne.valid_criteria?(type, q["criteria"], 2..2_500),
       do: {:ok, q},
       else: invalid("invalid Snap question criteria")
   end

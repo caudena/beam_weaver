@@ -13,6 +13,26 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
   alias BeamWeaver.Moonshot.Tools
   alias BeamWeaver.Stream.Events
 
+  defmodule SignedTransport do
+    @behaviour BeamWeaver.Transport
+
+    # Answers with Kimi's signature headers when the request carries a nonce.
+    def request(request, opts) do
+      send(Keyword.fetch!(opts, :parent), {:signed_request, request})
+      signed? = Enum.any?(request.headers, fn {name, _value} -> name == "x-msh-request-nonce" end)
+
+      headers =
+        if signed?,
+          do: [{"msh-request-timestamp", "1765000000000"}, {"msh-request-signature", "reqsigv1_abc"}],
+          else: []
+
+      body = BeamWeaver.JSON.encode!(Keyword.fetch!(opts, :reply))
+      {:ok, BeamWeaver.Transport.Response.new(status: 200, headers: headers, body: body)}
+    end
+
+    def stream_reduce(_request, _opts, _acc, _reducer), do: raise("expected a plain request")
+  end
+
   test "namespace and client constructors read Moonshot config defaults and derive endpoints" do
     BeamWeaver.TestSupport.ConfigHelper.put_config(:moonshot,
       api_key: "moonshot-secret",
@@ -709,5 +729,65 @@ defmodule BeamWeaver.Moonshot.ChatModelTest do
       assert error.details.retryable == false
       refute BeamWeaver.RetryPredicates.transient?(error)
     end
+  end
+
+  test "a request nonce is sent as a header and the reply keeps its signature for verification" do
+    nonce = Client.request_nonce()
+    assert nonce =~ ~r/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    refute nonce == Client.request_nonce()
+
+    reply = %{
+      "id" => "chatcmpl-1",
+      "model" => "kimi-k3.1-pro",
+      "choices" => [
+        %{"index" => 0, "message" => %{"role" => "assistant", "content" => "Hello."}, "finish_reason" => "stop"}
+      ],
+      "usage" => %{"prompt_tokens" => 3, "completion_tokens" => 2, "total_tokens" => 5}
+    }
+
+    transport = [transport: SignedTransport, transport_opts: [parent: self(), reply: reply]]
+
+    for model <- [
+          ChatModel.new([api_key: "kimi-secret"] ++ transport),
+          BeamWeaver.Moonshot.ResponsesModel.new([api_key: "kimi-secret"] ++ transport)
+        ] do
+      {:ok, body} = model.__struct__.request_body(model, [Message.user("Hello")], request_nonce: nonce)
+      refute Map.has_key?(body, "request_nonce")
+    end
+
+    model = ChatModel.new([api_key: "kimi-secret"] ++ transport)
+    assert {:ok, message} = CoreChatModel.invoke(model, "Hello", request_nonce: nonce)
+    assert_received {:signed_request, request}
+    assert {"x-msh-request-nonce", nonce} in request.headers
+
+    assert message.response_metadata.request_signature == %{
+             nonce: nonce,
+             timestamp: 1_765_000_000_000,
+             signature: "reqsigv1_abc",
+             model: "kimi-k3.1-pro"
+           }
+
+    assert {:ok, unsigned} = CoreChatModel.invoke(model, "Hello")
+    assert_received {:signed_request, request}
+    refute Enum.any?(request.headers, fn {name, _value} -> name == "x-msh-request-nonce" end)
+    refute Map.has_key?(unsigned.response_metadata, :request_signature)
+
+    client =
+      Client.new(
+        api_key: "kimi-secret",
+        transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
+        transport_opts: [parent: self(), body: %{"valid" => true}]
+      )
+
+    assert {:ok, %{"valid" => true}} = Client.verify_signature(client, message.response_metadata.request_signature)
+    assert_received {:fake_transport_request, request}
+    assert request.url == "https://api.moonshot.ai/v1/signatures/verify"
+
+    assert request.json == %{
+             "nonce" => nonce,
+             "timestamp" => 1_765_000_000_000,
+             "model" => "kimi-k3.1-pro",
+             "signature" => "reqsigv1_abc"
+           }
   end
 end

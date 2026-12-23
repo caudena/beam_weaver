@@ -6,10 +6,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
   alias BeamWeaver.Models.ProfileRegistry
   alias BeamWeaver.Models.ProfileRegistry.Params
 
-  # Verified against Google's model, pricing and deprecation pages on 2026-10-19.
+  # Verified against Google's model, pricing and deprecation pages on 2026-12-19.
   @deprecated_google_models %{
     "gemini-2.5-computer-use-preview-10-2025" => %{shutdown_date: "2026-07-28", replacement: "gemini-3.8-flash"},
-    "gemini-3.1-flash-image-preview" => %{shutdown_date: "2026-06-25", replacement: "gemini-nano-banana-2.1"},
+    "gemini-3.1-flash-image-preview" => %{shutdown_date: "2026-06-25", replacement: "gemini-nano-banana-3"},
     "gemini-3-pro-image-preview" => %{shutdown_date: "2026-06-25", replacement: "gemini-3-pro-image"},
     "gemini-3.1-flash-lite-preview" => %{
       shutdown_date: "2026-05-25",
@@ -41,11 +41,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.5-flash-image-preview" => %{
       shutdown_date: "2026-01-15",
-      replacement: "gemini-nano-banana-2.1"
+      replacement: "gemini-nano-banana-3"
     },
-    "gemini-2.5-flash-preview-09-25" => %{
+    "gemini-2.5-flash-preview-09-2025" => %{
       shutdown_date: "2026-02-17",
-      replacement: "gemini-3.6-flash"
+      replacement: "gemini-3.5-flash-lite"
     },
     "gemini-2.0-flash" => %{
       shutdown_date: "2026-06-01",
@@ -65,7 +65,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.0-flash-preview-image-generation" => %{
       shutdown_date: "2025-11-14",
-      replacement: "gemini-nano-banana-2.1"
+      replacement: "gemini-nano-banana-3"
     },
     "gemini-2.0-flash-lite-preview" => %{
       shutdown_date: "2025-12-09",
@@ -77,11 +77,11 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     },
     "gemini-2.0-flash-live-001" => %{
       shutdown_date: "2025-12-09",
-      replacement: "gemini-3.8-live"
+      replacement: "gemini-4-live"
     },
     "gemini-live-2.5-flash-preview" => %{
       shutdown_date: "2025-12-09",
-      replacement: "gemini-3.8-live"
+      replacement: "gemini-4-live"
     }
   }
 
@@ -91,36 +91,36 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
       recommended_replacement: "gemini-3.1-flash-lite-image"
     },
     "gemini-3.1-flash-tts-preview" => %{
-      scheduled_shutdown_date: "2026-11-17",
+      scheduled_shutdown_date: "2027-01-30",
       recommended_replacement: "gemini-3.8-flash-tts"
     },
+    # Deprecated with no shutdown date announced.
     "gemini-3.1-flash-live-preview" => %{
-      scheduled_shutdown_date: "2026-11-17",
-      recommended_replacement: "gemini-3.8-live"
+      scheduled_shutdown_date: nil,
+      recommended_replacement: "gemini-live-1"
     },
     "gemini-2.5-flash-native-audio-preview-12-2025" => %{
-      scheduled_shutdown_date: "2026-11-17",
-      recommended_replacement: "gemini-3.8-live"
+      scheduled_shutdown_date: "2027-03-31",
+      recommended_replacement: "gemini-live-1"
     },
     "gemini-2.5-flash-preview-tts" => %{
-      scheduled_shutdown_date: "2026-11-17",
+      scheduled_shutdown_date: "2027-01-30",
       recommended_replacement: "gemini-3.8-flash-tts"
     },
     "gemini-2.5-pro-preview-tts" => %{
-      scheduled_shutdown_date: "2026-11-17",
+      scheduled_shutdown_date: "2027-01-30",
       recommended_replacement: "gemini-3.8-flash-tts"
     }
   }
 
+  # Google answers these IDs with the replacement model, at its rates. Argon
+  # is routed for projects that already used it and refused for new ones.
   @rerouted_google_models %{
-    "gemini-2.5-pro" => "gemini-3.8-flash",
-    "gemini-2.5-flash" => "gemini-3.5-flash-lite"
+    "gemini-2.5-pro" => {"gemini-3.8-flash", "2026-12-01"},
+    "gemini-2.5-flash" => {"gemini-3.5-flash-lite", "2026-12-01"},
+    "gemini-4-argon" => {"gemini-4-carbon", "2026-12-15"}
   }
   @scheduled_google_models Map.merge(@scheduled_google_models, %{
-                             "gemini-4-argon" => %{
-                               scheduled_shutdown_date: "2026-12-15",
-                               recommended_replacement: "gemini-4-carbon"
-                             },
                              "gemini-3.1-flash-lite" => %{
                                scheduled_shutdown_date: "2027-05-07",
                                recommended_replacement: "gemini-3.5-flash-lite"
@@ -168,7 +168,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     live_api: false,
     grounding_metadata: true,
     safety_settings: true,
-    pricing_last_checked: "2026-10-19",
+    pricing_last_checked: "2026-12-19",
     pricing_source_url: "https://ai.google.dev/gemini-api/docs/pricing",
     lifecycle_source_url: "https://ai.google.dev/gemini-api/docs/deprecations",
     tool_pricing: %{
@@ -196,6 +196,16 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                         regular_input_price_per_mtok: 1.50,
                         regular_cached_input_price_per_mtok: 0.15,
                         regular_output_price_per_mtok: 7.50,
+                        regular_batch_input_price_per_mtok: 0.75,
+                        regular_batch_cached_input_price_per_mtok: 0.075,
+                        regular_batch_output_price_per_mtok: 3.75,
+                        regular_flex_input_price_per_mtok: 0.75,
+                        regular_flex_cached_input_price_per_mtok: 0.075,
+                        regular_flex_output_price_per_mtok: 3.75,
+                        regular_priority_input_price_per_mtok: 2.70,
+                        regular_priority_cached_input_price_per_mtok: 0.27,
+                        regular_priority_output_price_per_mtok: 13.50,
+                        regular_context_cache_storage_price_per_mtok_hour: 1.00,
                         pricing_history: [
                           %{
                             effective_at: nil,
@@ -241,6 +251,18 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                     long_decode: :automatic_continuation,
                     default_max_output_tokens: 65_536,
                     recommended_timeout_ms: 1_200_000,
+                    # From 2027-01-12 a prefix written to the implicit cache bills at
+                    # 1.25x the tier's input rate (Batch excepted). `cache_control:
+                    # :off` skips the write. Google documents no usage field for
+                    # written tokens, so an estimate prices the uncached input of a
+                    # prompt long enough to be cached as written (see `UsageCost`).
+                    scheduled_cache_write_pricing: %{
+                      effective_at: "2027-01-12",
+                      input_price_multiplier: 1.25,
+                      minimum_ttl_seconds: 300,
+                      excluded_tiers: [:batch]
+                    },
+                    implicit_cache_writes: %{minimum_prompt_tokens: 4_096, excluded_tiers: [:batch]},
                     built_in_tools: [
                       :code_execution,
                       :computer_use,
@@ -252,11 +274,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                     computer_use: :general_availability
                   })
 
+  # Carbon's introductory rates ended on 2026-11-30. The history prices earlier usage.
   @gemini_4_intro_pricing %{
-    introductory_pricing_through: "2026-11-30",
-    regular_input_price_per_mtok: 4.00,
-    regular_cached_input_price_per_mtok: 0.20,
-    regular_output_price_per_mtok: 20.00,
+    introductory_pricing_ended: "2026-11-30",
     pricing_history: [
       %{effective_at: nil, input_price_per_mtok: 2.00, cached_input_price_per_mtok: 0.10, output_price_per_mtok: 10.00},
       %{
@@ -268,29 +288,51 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
     ]
   }
 
+  # {id, name, released, default thinking level, thinking levels, non-streaming
+  # output limit, free tier, {input, cached, output}, priority rates}
   @gemini_4_specs [
-    {"gemini-4-carbon", "Gemini 4 Carbon", "2026-11-10", :medium, 32_768, false, {2.00, 0.10, 10.00},
-     {3.60, 0.18, 18.00}},
-    {"gemini-4-hydrogen", "Gemini 4 Hydrogen", "2026-11-12", :high, 65_536, true, {1.50, 0.075, 7.50},
-     {2.70, 0.135, 13.50}},
-    {"gemini-4-neon", "Gemini 4 Neon", "2026-11-18", :high, 65_536, false, {3.00, 0.15, 15.00}, {5.40, 0.27, 27.00}}
+    {"gemini-helium", "Gemini Helium", "2026-12-18", :high, [:minimal, :low, :medium, :high, :xhigh], 65_536, true,
+     {1.50, 0.075, 7.50}, {2.70, 0.135, 13.50}},
+    {"gemini-4-carbon", "Gemini 4 Carbon", "2026-11-10", :medium, [:low, :medium, :high], 32_768, false,
+     {4.00, 0.20, 20.00}, {7.20, 0.36, 36.00}},
+    {"gemini-4-hydrogen", "Gemini 4 Hydrogen", "2026-11-12", :high, [:low, :medium, :high, :xhigh], 65_536, true,
+     {1.50, 0.075, 7.50}, {2.70, 0.135, 13.50}},
+    {"gemini-4-neon", "Gemini 4 Neon", "2026-11-18", :high, [:low, :medium, :high, :xhigh], 65_536, false,
+     {3.00, 0.15, 15.00}, {5.40, 0.27, 27.00}}
   ]
 
-  @gemini_4_profiles Map.new(@gemini_4_specs, fn {id, name, released, thinking, sync_limit, free_tier,
+  # Helium reads a PDF as page images unless a part asks for its text too, and
+  # a REST request gets static video processing unless a part asks for `:auto`.
+  @gemini_helium_extra %{
+    successor_of: "gemini-4-hydrogen",
+    pdf_default_content_layers: [:page_image],
+    video_processing_default: :static
+  }
+
+  @gemini_4_profiles Map.new(@gemini_4_specs, fn {id, name, released, thinking, levels, sync_limit, free_tier,
                                                   {input, cached, output},
                                                   {priority_input, priority_cached, priority_output}} ->
-                       levels = if thinking == :high, do: [:low, :medium, :high, :xhigh], else: [:low, :medium, :high]
-
                        promotion =
-                         if id == "gemini-4-carbon", do: @gemini_4_intro_pricing, else: %{}
+                         case id do
+                           "gemini-4-carbon" -> @gemini_4_intro_pricing
+                           "gemini-helium" -> @gemini_helium_extra
+                           _other -> %{}
+                         end
+
+                       # The cache-write rate starts with the paid writes of 2027-01-12.
+                       cache_writes = %{
+                         effective_at: "2027-01-12T00:00:00Z",
+                         cache_write_5m_price_per_mtok: input * 1.25
+                       }
 
                        extra =
                          @gemini_4_extra
                          |> Map.merge(promotion)
+                         |> Map.update(:pricing_history, [cache_writes], &(&1 ++ [cache_writes]))
                          |> Map.merge(%{
                            model_source_url: "https://aistudio.google.com/docs/models/#{id}",
                            pricing_source_url: "https://aistudio.google.com/docs/pricing##{id}",
-                           pricing_last_checked: "2026-11-19",
+                           pricing_last_checked: "2026-12-19",
                            free_tier: free_tier,
                            thinking_levels: levels,
                            default_thinking_level: thinking,
@@ -323,32 +365,43 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                         )}
                      end)
 
+  # Decision 2 answers `noul` over the whole 0..1 range; Decision 1 keeps to 0.01..0.99.
+  @decision_models [
+    {"gemini-decision-2", "Gemini Decision 2", "2026-12-15", {0.0, 1.0}},
+    {"gemini-decision-1", "Gemini Decision 1", "2026-11-11", {0.01, 0.99}}
+  ]
+
+  @decision_profiles Map.new(@decision_models, fn {id, name, released, noul_range} ->
+                       {{:google, id},
+                        Profile.new(%{
+                          provider: :google,
+                          id: id,
+                          name: name,
+                          status: :active,
+                          release_date: released,
+                          max_input_tokens: 262_144,
+                          max_output_tokens: 0,
+                          image_inputs: true,
+                          image_url_inputs: true,
+                          audio_inputs: true,
+                          video_inputs: true,
+                          pdf_inputs: true,
+                          text_outputs: false,
+                          decision_outputs: true,
+                          usage_metadata: true,
+                          extra: %{
+                            api_family: :decisions,
+                            noul_range: noul_range,
+                            input_price_per_mtok: 0.10,
+                            output_price_per_mtok: 0.0,
+                            cost_currency: "USD",
+                            pricing_last_checked: "2026-12-19",
+                            pricing_source_url: "https://aistudio.google.com/docs/pricing##{id}"
+                          }
+                        })}
+                     end)
+
   @profiles %{
-    {:google, "gemini-decision-1"} =>
-      Profile.new(%{
-        provider: :google,
-        id: "gemini-decision-1",
-        name: "Gemini Decision 1",
-        status: :active,
-        release_date: "2026-11-11",
-        max_input_tokens: 262_144,
-        max_output_tokens: 0,
-        image_inputs: true,
-        image_url_inputs: true,
-        audio_inputs: true,
-        video_inputs: true,
-        pdf_inputs: true,
-        text_outputs: false,
-        decision_outputs: true,
-        usage_metadata: true,
-        extra: %{
-          api_family: :decisions,
-          input_price_per_mtok: 0.10,
-          output_price_per_mtok: 0.0,
-          cost_currency: "USD",
-          pricing_source_url: "https://aistudio.google.com/docs/pricing#gemini-decision"
-        }
-      }),
     {:google, "gemini-3.8-flash"} =>
       Profile.new(
         Map.merge(@gemini_profile, %{
@@ -388,7 +441,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
               cached_input_price_per_mtok: 0.03,
               output_price_per_mtok: 2.50,
               batch_input_price_per_mtok: 0.15,
-              batch_cached_input_price_per_mtok: 0.02,
+              batch_cached_input_price_per_mtok: 0.015,
               batch_output_price_per_mtok: 1.25,
               flex_input_price_per_mtok: 0.15,
               flex_cached_input_price_per_mtok: 0.02,
@@ -446,7 +499,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
         })
       )
   }
-  @profiles Map.merge(@profiles, @gemini_4_profiles)
+  @profiles @profiles |> Map.merge(@gemini_4_profiles) |> Map.merge(@decision_profiles)
   @profiles Enum.reduce(
               [{"gemini-3.5-flash", "gemini-3.6-flash"}, {"gemini-3.7-flash", "gemini-3.8-flash"}],
               @profiles,
@@ -462,12 +515,15 @@ defmodule BeamWeaver.Models.ProfileRegistry.Google do
                        end)
                      )
                      |> Map.merge(
-                       Map.new(@rerouted_google_models, fn {id, replacement} ->
-                         {id, %{replacement: replacement, reroutes_on: "2026-12-01"}}
+                       Map.new(@rerouted_google_models, fn {id, {replacement, date}} ->
+                         {id, %{replacement: replacement, reroutes_on: date}}
                        end)
                      )
 
   def profiles, do: Map.values(@profiles)
+
+  @doc false
+  def decision_models, do: Enum.map(@decision_models, &elem(&1, 0))
 
   def validate_model(model) when is_map_key(@deprecated_models, model),
     do:

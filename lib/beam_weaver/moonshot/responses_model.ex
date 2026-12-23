@@ -193,16 +193,22 @@ defmodule BeamWeaver.Moonshot.ResponsesModel do
   def stream_metadata(model, body, opts),
     do: model |> InvocationMetadata.provider(:moonshot, body, opts, :responses) |> InvocationMetadata.to_metadata_map()
 
+  # A call's `request_nonce:` goes out as Kimi's nonce header.
   @impl true
-  def send_request(:invoke, model, body, opts), do: Client.responses(client(model), body, opts)
-  def send_request(:stream, model, body, opts), do: Client.responses_stream(client(model), body, opts)
-  def send_request(:stream_response, model, body, opts), do: Client.responses_stream_response(client(model), body, opts)
+  def send_request(call, model, body, opts), do: dispatch(call, model, body, Client.put_request_nonce(opts))
 
-  def send_request(:stream_events, model, body, opts),
+  defp dispatch(:invoke, model, body, opts), do: Client.responses(client(model), body, opts)
+  defp dispatch(:stream, model, body, opts), do: Client.responses_stream(client(model), body, opts)
+  defp dispatch(:stream_response, model, body, opts), do: Client.responses_stream_response(client(model), body, opts)
+
+  defp dispatch(:stream_events, model, body, opts),
     do: Client.responses_stream_typed_events(client(model), body, opts)
 
   @impl true
-  def decode_response(response, _opts), do: Messages.responses_to_message(response)
+  def decode_response(response, opts) do
+    with {:ok, message} <- Messages.responses_to_message(response),
+         do: {:ok, Client.put_request_signature(message, opts)}
+  end
 
   @impl true
   def parse_response(_model, message, opts),

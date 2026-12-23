@@ -37,6 +37,8 @@ defmodule BeamWeaver.Moonshot.Client do
     msh_org_id: "msh-org-id",
     msh_project_id: "msh-project-id",
     msh_request_id: "msh-request-id",
+    msh_request_signature: "msh-request-signature",
+    msh_request_timestamp: "msh-request-timestamp",
     msh_trace_mode: "msh-trace-mode",
     msh_uid: "msh-uid",
     x_msh_trace_id: "x-msh-trace-id"
@@ -47,6 +49,7 @@ defmodule BeamWeaver.Moonshot.Client do
             chat_completions_endpoint: @default_base_url <> "/chat/completions",
             responses_endpoint: @default_base_url <> "/responses",
             count_tokens_endpoint: @default_base_url <> "/tokenizers/estimate-token-count",
+            signatures_endpoint: @default_base_url <> "/signatures/verify",
             api_key: nil,
             default_headers: [],
             transport: nil,
@@ -70,6 +73,7 @@ defmodule BeamWeaver.Moonshot.Client do
       responses_endpoint: Keyword.get(opts, :responses_endpoint, endpoint(base_url, "responses")),
       count_tokens_endpoint:
         Keyword.get(opts, :count_tokens_endpoint, endpoint(base_url, "tokenizers/estimate-token-count")),
+      signatures_endpoint: Keyword.get(opts, :signatures_endpoint, endpoint(base_url, "signatures/verify")),
       api_key: Config.option(opts, :api_key, [:moonshot, :api_key]),
       default_headers: Keyword.get(opts, :default_headers, []),
       transport: ProviderOptions.default_transport(Keyword.get(opts, :transport)),
@@ -142,6 +146,75 @@ defmodule BeamWeaver.Moonshot.Client do
   @spec estimate_token_count(t(), map(), keyword()) :: {:ok, map()} | {:error, Error.t()}
   def estimate_token_count(%__MODULE__{} = client, body, opts \\ []) when is_map(body),
     do: client |> http(client.count_tokens_endpoint, opts) |> OpenAIClient.post(body, opts, decoder())
+
+  @nonce_header "x-msh-request-nonce"
+
+  @doc """
+  Returns a random nonce for a signed request, a UUID as Kimi recommends.
+
+  Pass it to a call as `request_nonce:`. The reply's
+  `response_metadata.request_signature` then holds what `verify_signature/3`
+  takes.
+  """
+  @spec request_nonce() :: String.t()
+  def request_nonce do
+    <<a::32, b::16, _version::4, c::12, _variant::2, d::14, e::48>> = :crypto.strong_rand_bytes(16)
+
+    [<<a::32>>, <<b::16>>, <<4::4, c::12>>, <<2::2, d::14>>, <<e::48>>]
+    |> Enum.map_join("-", &Base.encode16(&1, case: :lower))
+  end
+
+  @doc """
+  Asks Kimi whether a request signature is genuine.
+
+  `signature` is a reply's `response_metadata.request_signature`: the `nonce`
+  the request sent, the `timestamp` and `signature` Kimi answered with, and
+  the `model`. Returns `{:ok, %{"valid" => true}}` for a request the Kimi API
+  accepted for that model. Kimi keeps no record of nonces, so the same values
+  verify again: guard against replay and stale timestamps yourself.
+  """
+  @spec verify_signature(t(), map(), keyword()) :: {:ok, map()} | {:error, Error.t()}
+  def verify_signature(%__MODULE__{} = client, signature, opts \\ []) when is_map(signature) do
+    body =
+      for key <- [:nonce, :timestamp, :model, :signature],
+          value = Map.get(signature, key) || Map.get(signature, Atom.to_string(key)),
+          into: %{},
+          do: {Atom.to_string(key), value}
+
+    client |> http(client.signatures_endpoint, opts) |> OpenAIClient.post(body, opts, decoder())
+  end
+
+  @doc false
+  # Sends the call's `request_nonce:` as Kimi's nonce header.
+  @spec put_request_nonce(keyword()) :: keyword()
+  def put_request_nonce(opts) do
+    case Keyword.get(opts, :request_nonce) do
+      nonce when is_binary(nonce) and nonce != "" ->
+        Keyword.update(opts, :headers, [{@nonce_header, nonce}], &(List.wrap(&1) ++ [{@nonce_header, nonce}]))
+
+      _none ->
+        opts
+    end
+  end
+
+  @doc false
+  # The signature of a reply to a request that sent a nonce, ready for
+  # `verify_signature/3`.
+  @spec put_request_signature(BeamWeaver.Core.Message.t(), keyword()) :: BeamWeaver.Core.Message.t()
+  def put_request_signature(%BeamWeaver.Core.Message{response_metadata: metadata} = message, opts) do
+    headers = Map.get(metadata, :headers) || %{}
+
+    with nonce when is_binary(nonce) and nonce != "" <- Keyword.get(opts, :request_nonce),
+         signature when is_binary(signature) <- headers[:msh_request_signature],
+         {timestamp, ""} <- Integer.parse(to_string(headers[:msh_request_timestamp])) do
+      request_signature = %{nonce: nonce, timestamp: timestamp, signature: signature, model: metadata[:model]}
+      %{message | response_metadata: Map.put(metadata, :request_signature, request_signature)}
+    else
+      _unsigned -> message
+    end
+  end
+
+  def put_request_signature(message, _opts), do: message
 
   @doc """
   Builds the normalized transport request for inspection or explicit dispatch; does not send it.

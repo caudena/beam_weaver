@@ -38,6 +38,8 @@ true = byte_size(get_in(fim, ["choices", Access.at(0), "text"])) > 0
   Client.anthropic_messages(client, %{
     "model" => "deepseek-v4-flash",
     "max_tokens" => 64,
+    # Thinking counts against max_tokens and can use all 64 before any text.
+    "thinking" => %{"type" => "disabled"},
     "messages" => [%{"role" => "user", "content" => "Reply with exactly: hello from Anthropic"}]
   })
 

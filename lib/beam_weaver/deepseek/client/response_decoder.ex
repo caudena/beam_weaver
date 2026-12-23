@@ -15,6 +15,14 @@ defmodule BeamWeaver.DeepSeek.Client.ResponseDecoder do
          do: {:ok, attach_headers(decoded, response, opts)}
   end
 
+  # A reply whose body is the result itself, such as synthesized audio.
+  def binary(result, opts) do
+    ProviderResponseDecoder.decode(result, decoder_opts(opts), fn response ->
+      content_type = ProviderResponseDecoder.response_header(response, "content-type")
+      {:ok, reject_nil_values(%{audio: response.body, content_type: content_type})}
+    end)
+  end
+
   def stream_error({:ok, %Response{} = response}, opts),
     do: {:error, ProviderResponseDecoder.http_error(response, decoder_opts(opts))}
 
@@ -106,6 +114,11 @@ defmodule BeamWeaver.DeepSeek.Client.ResponseDecoder do
     |> put_present("role", delta["role"])
     |> append_string("content", delta["content"])
     |> append_string("reasoning_content", delta["reasoning_content"])
+    # The last chunk of a reply that used DeepSeek's web tools carries these whole.
+    |> put_present("server_tool_calls", delta["server_tool_calls"])
+    |> put_present("annotations", delta["annotations"])
+    |> put_present("title", delta["title"])
+    |> put_present("refusal", delta["refusal"])
   end
 
   defp apply_chat_delta(message, _delta), do: message

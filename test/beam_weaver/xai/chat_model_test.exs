@@ -778,4 +778,89 @@ defmodule BeamWeaver.XAI.ChatModelTest do
       "required" => []
     }
   end
+
+  test "a pending deferred completion with an empty body is still pending" do
+    client =
+      Client.new(
+        api_key: "xai-secret",
+        transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
+        transport_opts: [
+          parent: self(),
+          expect: %{method: :get, path: "/v1/chat/deferred-completion/req_123"},
+          status: 202,
+          body: ""
+        ]
+      )
+
+    assert {:ok, {:pending, %{}}} = Client.deferred_completion(client, "req_123")
+  end
+
+  test "a ramp-limit 429 keeps its slow_down code and the server's Retry-After" do
+    model =
+      ChatModel.new(
+        api_key: "test-key",
+        transport: BeamWeaver.TestSupport.Conformance.Fakes.Transport,
+        transport_opts: [
+          expect: %{method: :post, path: "/v1/responses"},
+          status: 429,
+          headers: [{"retry-after", "7"}],
+          body: %{"code" => "slow_down", "error" => "Usage on this model rose too quickly."}
+        ]
+      )
+
+    assert {:error, %Error{type: :rate_limit, details: details}} = CoreChatModel.invoke(model, "Hello")
+    assert details.code == "slow_down"
+    assert details.retry_after_ms == 7_000
+    assert details.retryable
+  end
+
+  test "the Grok catalog follows xAI's model pages" do
+    fetch = &Models.ProfileRegistry.fetch(:xai, &1)
+
+    for id <- ~w(grok-build-0.1 grok-code-fast-1 grok-code-fast grok-code-fast-1-0825) do
+      assert {:error, %Error{type: :deprecated_model, details: %{replacement: "grok-4.7", retired_at: "2026-11-19"}}} =
+               fetch.(id)
+    end
+
+    assert {:error, %{details: %{retired_at: "2026-05-15T12:00:00-07:00"}}} = fetch.("grok-3")
+    refute "grok-build-0.1" in Enum.map(Models.ProfileRegistry.profiles(:xai), & &1.id)
+
+    for {alias_id, canonical} <- [
+          {"grok-4.7-latest", "grok-4.7"},
+          {"grok-4.6-latest", "grok-4.6"},
+          {"grok-build-latest", "grok-4.5"},
+          {"grok-4.20-reasoning-gv2", "grok-4.20-0309-reasoning"},
+          {"grok-4.20-non-reasoning-gv2", "grok-4.20-0309-non-reasoning"},
+          {"grok-4.20-multi-agent-experimental-beta-latest", "grok-4.20-multi-agent-0309"}
+        ] do
+      assert {:ok, %{extra: %{canonical_model: ^canonical}}} = fetch.(alias_id)
+    end
+
+    for profile <- Models.ProfileRegistry.profiles(:xai) do
+      assert profile.extra.batch_discount_rate == 0.20
+      assert profile.extra.pricing_source_url == "https://docs.grok.com/developers/pricing"
+    end
+
+    assert {:ok, %{extra: %{regions: ["us-east-1", "us-west-2", "us-central-1"]}}} = fetch.("grok-4.6")
+    assert {:ok, grok_43} = fetch.("grok-4.3")
+    assert grok_43.reasoning_effort_default == :low
+    assert grok_43.reasoning_effort_levels == [:none, :low, :medium, :high, :xhigh]
+    assert grok_43.extra.regions == ["us-east-1", "eu-west-1", "us-west-2"]
+
+    grok_45 = Models.init_chat_model!("xai:grok-4.5")
+
+    assert {:ok, %{"reasoning" => %{"effort" => "xhigh"}}} =
+             ChatModel.request_body(grok_45, [Message.user("hi")], reasoning_effort: :xhigh)
+  end
+
+  test "Chat Completions rejects live search and penalty parameters before transport" do
+    model = Models.init_chat_model!("xai:grok-4.7", api: :chat_completions)
+
+    for opts <- [[web_search_options: %{}], [frequency_penalty: 0.5], [presence_penalty: 0.5]] do
+      [param] = Keyword.keys(opts)
+
+      assert {:error, %Error{type: :unsupported_model_param, details: %{params: [^param]}}} =
+               CoreChatModel.invoke(model, "Hello", opts)
+    end
+  end
 end

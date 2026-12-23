@@ -10,7 +10,7 @@ defmodule BeamWeaver.Anthropic.CyberLiveTest do
     ConfigHelper.put_config(:anthropic, api_key: System.fetch_env!("ANTHROPIC_API_KEY"))
   end
 
-  for id <- ~w(claude-mythos-5-2 claude-mythos-5-1 claude-opus-5-5 claude-sonnet-5-5) do
+  for id <- ~w(claude-mythos-5-2 claude-mythos-5-1 claude-opus-5-6 claude-opus-5-5 claude-sonnet-5-6 claude-sonnet-5-5) do
     test "#{id} returns a text response using the configured Anthropic key" do
       id = unquote(id)
       model = Models.init_chat_model!("anthropic:" <> id, max_tokens: 256, timeout: 45_000)

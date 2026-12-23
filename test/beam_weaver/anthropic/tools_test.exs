@@ -66,7 +66,9 @@ defmodule BeamWeaver.Anthropic.ToolsTest do
     assert Enum.at(tools, 0)["name"] == "web_fetch"
     assert Enum.at(tools, 1)["type"] == "code_execution_20260521"
     assert Enum.at(tools, 1)["name"] == "code_execution"
-    assert Enum.at(tools, 2)["type"] == "advisor_20260301"
+    assert %{"type" => "advisor_20260301", "name" => "advisor"} = Enum.at(tools, 2)
+    assert %{"name" => "tool_search_tool_bm25"} = Tools.tool_search()
+    assert %{"name" => "tool_search_tool_regex"} = Tools.tool_search(type: "tool_search_tool_regex_20251119")
 
     assert Tools.required_betas(tools, ["existing-beta"]) == [
              "existing-beta",

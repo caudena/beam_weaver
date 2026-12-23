@@ -1298,4 +1298,260 @@ defmodule BeamWeaver.Google.ChatModelTest do
     BeamWeaver.TestSupport.ConfigHelper.put_config(group, values)
     fun.()
   end
+
+  test "Gemini Helium resolves as a Gemini 4 model with five thinking levels" do
+    model = Models.init_chat_model!("google:gemini-helium")
+    profile = model.profile
+
+    assert profile.release_date == "2026-12-18"
+    assert profile.max_context_tokens == 1_048_576
+    assert profile.reasoning_effort_default == :high
+    assert profile.reasoning_effort_levels == [:minimal, :low, :medium, :high, :xhigh]
+    assert profile.extra.long_decode == :automatic_continuation
+    assert profile.extra.non_streaming_output_limit == 65_536
+    assert profile.extra.free_tier
+    assert profile.extra.explicit_caching == false
+    assert profile.extra.pdf_default_content_layers == [:page_image]
+
+    assert %{
+             input_price_per_mtok: 1.5,
+             cached_input_price_per_mtok: 0.075,
+             output_price_per_mtok: 7.5,
+             batch_input_price_per_mtok: 0.75,
+             flex_output_price_per_mtok: 3.75,
+             priority_input_price_per_mtok: 2.7,
+             priority_cached_input_price_per_mtok: 0.135,
+             priority_output_price_per_mtok: 13.5
+           } = profile.extra
+
+    for level <- [:minimal, :xhigh] do
+      assert {:ok, %{"generationConfig" => %{"thinkingConfig" => %{"thinkingLevel" => ^level}}}} =
+               ChatModel.request_body(model, [Message.user("hi")], thinking_level: level)
+    end
+
+    # The other Gemini 4 models still reject minimal thinking.
+    for id <- ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"] do
+      assert {:error, %{type: :unsupported_model_param}} =
+               ChatModel.request_body(Models.init_chat_model!("google:" <> id), [Message.user("hi")],
+                 thinking_level: :minimal
+               )
+    end
+
+    assert {:error, %{type: :unsupported_model_param}} =
+             ChatModel.request_body(model, [Message.user("hi")], temperature: 0.2)
+  end
+
+  test "Gemini 4 Carbon bills its regular rates and keeps the introductory rates as history" do
+    {:ok, carbon} = Models.ProfileRegistry.fetch(:google, "gemini-4-carbon")
+
+    assert %{
+             input_price_per_mtok: 4.0,
+             cached_input_price_per_mtok: 0.2,
+             output_price_per_mtok: 20.0,
+             batch_input_price_per_mtok: 2.0,
+             batch_cached_input_price_per_mtok: 0.1,
+             batch_output_price_per_mtok: 10.0,
+             priority_input_price_per_mtok: 7.2,
+             priority_cached_input_price_per_mtok: 0.36,
+             priority_output_price_per_mtok: 36.0
+           } = carbon.extra
+
+    usage = %{input_tokens: 1_000_000, output_tokens: 100_000}
+    cost = &BeamWeaver.Models.UsageCost.calculate(carbon, usage, &1).total_cost
+
+    assert_in_delta cost.([]), 6.0, 1.0e-9
+    assert_in_delta cost.(at: ~U[2026-11-20 00:00:00Z]), 3.0, 1.0e-9
+    assert_in_delta cost.(at: ~U[2026-12-01 00:00:00Z]), 6.0, 1.0e-9
+
+    assert carbon.extra.scheduled_cache_write_pricing.effective_at == "2027-01-12"
+    assert carbon.extra.scheduled_cache_write_pricing.input_price_multiplier == 1.25
+  end
+
+  test "cache_control: :off keeps a request out of the implicit cache" do
+    model = Models.init_chat_model!("google:gemini-helium")
+
+    for value <- [:off, "OFF", %{mode: :off}] do
+      assert {:ok, %{"cacheControl" => %{"mode" => "OFF"}}} =
+               ChatModel.request_body(model, [Message.user("hi")], cache_control: value)
+    end
+
+    assert {:ok, body} = ChatModel.request_body(model, [Message.user("hi")])
+    refute Map.has_key?(body, "cacheControl")
+
+    assert {:error, %{type: :unsupported_model_param, details: %{params: [:cache_control]}}} =
+             ChatModel.request_body(model, [Message.user("hi")], cache_control: :on)
+
+    flash = Models.init_chat_model!("google:gemini-3.8-flash", cache_control: :off)
+    assert {:ok, %{"cacheControl" => %{"mode" => "OFF"}}} = ChatModel.request_body(flash, [Message.user("hi")])
+  end
+
+  test "media parts carry processing mode and slicing options from block metadata" do
+    alias BeamWeaver.Core.ContentBlock
+    model = Models.init_chat_model!("google:gemini-helium")
+    uri = "https://generativelanguage.googleapis.com/v1beta/files/example"
+
+    video = ContentBlock.video(file_id: uri, mime_type: "video/mp4", metadata: %{media_processing: :auto})
+
+    clip =
+      ContentBlock.video(
+        file_id: uri,
+        mime_type: "video/mp4",
+        metadata: %{media_processing: :static, video_metadata: %{start_offset: "10s", end_offset: "40s", fps: 2}}
+      )
+
+    pdf =
+      ContentBlock.file(
+        file_id: uri,
+        mime_type: "application/pdf",
+        metadata: %{
+          document_metadata: %{start_page: 3, end_page: 7, content_layers: ["PAGE_IMAGE", "PAGE_TEXT"]},
+          media_resolution: %{level: "MEDIA_RESOLUTION_HIGH"}
+        }
+      )
+
+    plain = ContentBlock.video(file_id: uri, mime_type: "video/mp4")
+
+    assert {:ok, %{"contents" => [%{"parts" => [auto, sliced, document, untouched]}]}} =
+             ChatModel.request_body(model, [Message.user([video, clip, pdf, plain])])
+
+    file = %{"fileUri" => uri, "mimeType" => "video/mp4"}
+    assert auto == %{"fileData" => file, "mediaProcessing" => "AUTO"}
+
+    assert sliced == %{
+             "fileData" => file,
+             "mediaProcessing" => "STATIC",
+             "videoMetadata" => %{"startOffset" => "10s", "endOffset" => "40s", "fps" => 2}
+           }
+
+    assert document == %{
+             "fileData" => %{"fileUri" => uri, "mimeType" => "application/pdf"},
+             "documentMetadata" => %{"startPage" => 3, "endPage" => 7, "contentLayers" => ["PAGE_IMAGE", "PAGE_TEXT"]},
+             "mediaResolution" => %{"level" => "MEDIA_RESOLUTION_HIGH"}
+           }
+
+    assert untouched == %{"fileData" => file}
+
+    tool_video = ContentBlock.video(file_id: uri, mime_type: "video/mp4", metadata: %{media_processing: :auto})
+    tool = Message.tool(["Here it is.", tool_video], name: "find_media", tool_call_id: "call-1")
+    assert {:ok, body} = ChatModel.request_body(model, [tool])
+
+    assert [%{"parts" => [%{"functionResponse" => %{"parts" => [%{"mediaProcessing" => "AUTO"}]}}]}] =
+             body["contents"]
+  end
+
+  test "Gemini lifecycle entries follow the deprecations page" do
+    fetch = &Models.ProfileRegistry.fetch(:google, &1)
+
+    assert {:error, %{details: %{reroutes_on: "2026-12-15", replacement: "gemini-4-carbon"}}} = fetch.("gemini-4-argon")
+    assert {:error, %{details: %{reroutes_on: "2026-12-01"}}} = fetch.("gemini-2.5-pro")
+
+    for id <- ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"] do
+      assert {:error, %{details: %{shutdown_date: "2027-01-30", replacement: "gemini-3.8-flash-tts"}}} = fetch.(id)
+    end
+
+    assert {:error, %{details: %{shutdown_date: "2027-03-31", replacement: "gemini-live-1"}}} =
+             fetch.("gemini-2.5-flash-native-audio-preview-12-2025")
+
+    assert {:error, %{details: %{shutdown_date: nil, replacement: "gemini-live-1"}}} =
+             fetch.("gemini-3.1-flash-live-preview")
+
+    assert {:error, %{details: %{replacement: "gemini-3.5-flash-lite"}}} = fetch.("gemini-2.5-flash-preview-09-2025")
+    assert {:error, %{details: %{replacement: "gemini-nano-banana-3"}}} = fetch.("gemini-3.1-flash-image-preview")
+
+    assert {:ok, lite} = fetch.("gemini-3.5-flash-lite")
+    assert lite.extra.batch_cached_input_price_per_mtok == 0.015
+    assert lite.extra.flex_cached_input_price_per_mtok == 0.02
+
+    assert {:ok, flash} = fetch.("gemini-3.8-flash")
+    assert flash.extra.regular_priority_input_price_per_mtok == 2.7
+    assert flash.extra.regular_context_cache_storage_price_per_mtok_hour == 1.0
+  end
+
+  test "a reply that navigated a video goes back with its tool parts unchanged" do
+    model = Models.init_chat_model!("google:gemini-helium")
+
+    parts = [
+      %{"thought" => true, "text" => "Inspecting the transcript..."},
+      %{"thoughtSignature" => "sig_A", "toolCall" => %{"toolType" => "MEDIA_PROCESSING", "id" => "t1"}},
+      %{"thoughtSignature" => "sig_B", "toolResponse" => %{"toolType" => "MEDIA_PROCESSING", "id" => "t1"}},
+      %{"text" => "The lecture makes three arguments.", "thoughtSignature" => "sig_C"}
+    ]
+
+    response = %{
+      "responseId" => "resp-1",
+      "modelVersion" => "gemini-helium",
+      "candidates" => [%{"content" => %{"role" => "model", "parts" => parts}, "finishReason" => "STOP"}]
+    }
+
+    assert {:ok, reply} = BeamWeaver.Google.Messages.response_to_message(response)
+    assert [%{name: "MEDIA_PROCESSING", id: "t1", thought_signature: "sig_A"}] = reply.server_tool_calls
+    assert [%{id: "t1", thought_signature: "sig_B"}] = reply.server_tool_results
+
+    history = [Message.user("What does the lecture argue?"), reply, Message.user("And the second argument?")]
+    assert {:ok, %{"contents" => [_question, model_turn, _next]}} = ChatModel.request_body(model, history)
+    assert model_turn == %{"role" => "model", "parts" => parts}
+
+    # A reply whose content changed since is rebuilt from that content.
+    redacted = %{reply | content: "The lecture makes [redacted] arguments."}
+
+    assert {:ok, %{"contents" => [_, rebuilt, _]}} =
+             ChatModel.request_body(model, [hd(history), redacted, List.last(history)])
+
+    assert rebuilt["parts"] == [%{"text" => "The lecture makes [redacted] arguments."}]
+
+    # A reply without server tool parts keeps its usual encoding.
+    plain = %{
+      response
+      | "candidates" => [%{"content" => %{"parts" => [%{"text" => "Three."}]}, "finishReason" => "STOP"}]
+    }
+
+    assert {:ok, plain_reply} = BeamWeaver.Google.Messages.response_to_message(plain)
+
+    assert {:ok, %{"contents" => [_, %{"parts" => [%{"text" => "Three."}]}]}} =
+             ChatModel.request_body(model, [hd(history), plain_reply])
+  end
+
+  test "Gemini 4 cache writes are estimated from January 12, 2027" do
+    alias BeamWeaver.Models.UsageCost
+    {:ok, helium} = Models.ProfileRegistry.fetch(:google, "gemini-helium")
+    usage = %{input_tokens: 10_000, output_tokens: 1_000, input_token_details: %{cache_read: 2_000}}
+
+    # 8,000 uncached at $1.50, 2,000 cached at $0.075, 1,000 out at $7.50, per million.
+    standard = (8_000 * 1.5 + 2_000 * 0.075 + 1_000 * 7.5) / 1_000_000
+    written = (8_000 * 1.875 + 2_000 * 0.075 + 1_000 * 7.5) / 1_000_000
+
+    assert_in_delta UsageCost.calculate(helium, usage).total_cost, standard, 1.0e-12
+    assert_in_delta UsageCost.calculate(helium, usage, at: ~U[2027-01-11 23:59:59Z]).total_cost, standard, 1.0e-12
+
+    paid = UsageCost.calculate(helium, usage, at: ~U[2027-01-12 00:00:00Z])
+    assert_in_delta paid.total_cost, written, 1.0e-12
+    assert_in_delta paid.input_cost_details.cache_write_5m_tokens, 8_000 * 1.875 / 1_000_000, 1.0e-12
+    assert paid.input_cost_details.uncached == 0.0
+
+    after_start = [at: ~U[2027-02-01 00:00:00Z]]
+
+    assert_in_delta UsageCost.calculate(helium, usage, after_start ++ [cache_writes: false]).total_cost,
+                    standard,
+                    1.0e-12
+
+    batch = Map.put(usage, :service_tier, "BATCH")
+    assert_in_delta UsageCost.calculate(helium, batch, after_start).total_cost, standard, 1.0e-12
+
+    short = %{input_tokens: 4_095, output_tokens: 10}
+
+    assert_in_delta UsageCost.calculate(helium, short, after_start).total_cost,
+                    (4_095 * 1.5 + 10 * 7.5) / 1_000_000,
+                    1.0e-12
+
+    {:ok, carbon} = Models.ProfileRegistry.fetch(:google, "gemini-4-carbon")
+    carbon_cost = UsageCost.calculate(carbon, %{input_tokens: 1_000_000, output_tokens: 0}, after_start)
+    assert_in_delta carbon_cost.total_cost, 5.0, 1.0e-9
+
+    # Gemini 3 models keep free implicit caching.
+    {:ok, flash} = Models.ProfileRegistry.fetch(:google, "gemini-3.8-flash")
+
+    assert_in_delta UsageCost.calculate(flash, %{input_tokens: 1_000_000, output_tokens: 0}, after_start).total_cost,
+                    1.5,
+                    1.0e-9
+  end
 end

@@ -74,8 +74,8 @@ defmodule BeamWeaver.Anthropic.Tools do
   application controls. The required tool name defaults to `"computer"`.
 
   The default revision, `computer_20250124`, supports Claude Haiku 4.5.
-  For Claude Sonnet 4.6, pass `type: "computer_20251124"`. Claude 5.5 models
-  use `computer_toolset/1` instead. See Anthropic's
+  For Claude Sonnet 4.6, pass `type: "computer_20251124"`. Claude 5.5 and
+  later models use `computer_toolset/1` instead. See Anthropic's
   [tool compatibility table](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool#earlier-tool-versions).
   """
   def computer(opts \\ []), do: server_tool(opts, "computer_20250124", name: "computer")
@@ -93,7 +93,7 @@ defmodule BeamWeaver.Anthropic.Tools do
   def code_execution(opts \\ []), do: server_tool(opts, "code_execution_20260521", name: "code_execution")
 
   @doc "Builds an advisor server tool."
-  def advisor(opts \\ []), do: server_tool(opts, "advisor_20260301")
+  def advisor(opts \\ []), do: server_tool(opts, "advisor_20260301", name: "advisor")
 
   @doc "Builds an Anthropic browser toolset."
   def browser_toolset(opts \\ []), do: server_tool(opts, "browser_toolset_20260801")
@@ -107,8 +107,26 @@ defmodule BeamWeaver.Anthropic.Tools do
   @doc "Builds a memory client-tool declaration; the application supplies storage and operations."
   def memory(opts \\ []), do: server_tool(opts, "memory_20250818", name: "memory")
 
-  @doc "Builds a tool-search server tool."
-  def tool_search(opts \\ []), do: server_tool(opts, "tool_search_tool_bm25_20251119")
+  @doc """
+  Builds the wait tool for async tool calls.
+
+  Declare it next to your own tools when a tool message may answer with
+  `status: :running`. Claude calls `wait` while a result is outstanding, and
+  the application answers that call when a result arrives or the wait ends.
+  `max_wait_seconds:` (1 to 86,400) tells Claude the longest one wait can
+  last. Of the optional tool settings the wait tool takes only
+  `cache_control:`.
+  """
+  def wait(opts \\ []), do: server_tool(opts, "wait_20261101", name: "wait")
+
+  @doc """
+  Builds a tool-search server tool. It searches with BM25; pass
+  `type: "tool_search_tool_regex_20251119"` for regex search.
+  """
+  def tool_search(opts \\ []) do
+    type = Keyword.get(opts, :type, "tool_search_tool_bm25_20251119")
+    server_tool(opts, type, name: String.replace(type, ~r/_\d{8}$/, ""))
+  end
 
   @doc false
   def required_betas(tools, existing) when is_list(tools) do

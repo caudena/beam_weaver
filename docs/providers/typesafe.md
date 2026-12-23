@@ -50,7 +50,7 @@ shape. Pin versions when evaluating questions/thresholds; aliases can move.
 | `choice/1` | 1–255 named options | Choice, confidence and probabilities |
 | `score/1` | 2–10 ordered levels | Expected zero-based level, confidence, probabilities and legend |
 | `noul/1` | Optional true/false descriptions | Probability of yes |
-| `box/1` | Image and target instructions on Jev 1.14 | Normalized edges and confidence when provided |
+| `box/1` | Image and target instructions on Jev 1.14 or later | Normalized edges and confidence when provided |
 
 Answer keys are strings. Confidence is not proof of correctness; calibrate
 thresholds on held-out examples. Put the complete question in instructions and
@@ -61,7 +61,7 @@ Malformed questions fail before HTTP execution. State accepts text and
 JSON. To send inline PNG or JPEG images, pass `images: true` when
 constructing or invoking the model. Put a base64 `ContentBlock.image/1`
 in state or question instructions, or supply a native `assets` map and
-reference its keys. A Box question needs an image and Jev 1.14.
+reference its keys. A Box question needs an image and Jev 1.14 or later.
 Each side of an image must be 280 to 1,568 pixels. BeamWeaver sends
 TypeSafe's opt-in images header.
 [Images](https://docs.typesafe.ai/images) · [Box](https://docs.typesafe.ai/primitives/box)
@@ -147,14 +147,23 @@ not an unlimited allowance.
 | --- | --- | --- |
 | `typesafe:jev-1.13.0` | 64,000 / — | decision; text |
 | `typesafe:jev-1.14.0` | 64,000 / — | decision; text |
+| `typesafe:jev-1.16.0` | 64,000 / — | decision; text |
 | `typesafe:jev-latest` | 64,000 / — | decision; text |
 | `typesafe:jev-preview` | 64,000 / — | decision; text |
 
 
-Both `jev-preview` and `jev-latest` currently resolve to Jev 1.14.0.
-Pin a version for repeatable evaluations, and use `response.model` to identify
-the served version. Both models cost $0.042 per million input tokens, with
-free output, and accept 64K tokens per request and 32K per question. See
+`jev-preview` resolves to Jev 1.16.0, released December 16, 2026, and
+`jev-latest` to Jev 1.14.0. Pin a version for repeatable evaluations, and use
+`response.model` to identify the served version. Answers and probabilities can
+shift between versions, so re-check tuned thresholds before moving to 1.16.
+TypeSafe guarantees Jev 1.16 through at least December 16, 2028.
+
+Every version costs $0.042 per million input tokens, with free output, and
+accepts 64K tokens per request and 32K per question. Jev 1.16 costs $0.021
+through December 31, 2026 (UTC), and estimates switch to the standard rate on
+January 1. To keep processing in the United States, pass
+`base_url: "https://api.us.typesafe.ai"`. That endpoint costs 1.1× the model's
+rate, which estimates include. See
 [TypeSafe's model reference](https://docs.typesafe.ai/models) for pricing,
 limits and account availability.
 

@@ -117,8 +117,8 @@ defmodule BeamWeaver.Provider.CallOptionsTest do
           {"openai:gpt-5.4-mini", [], :max},
           {"openai:gpt-5.4-pro", [], :low},
           {"openai:gpt-5.4-mini", [api: :chat_completions], :max},
-          {"xai:grok-4.5", [], :xhigh},
-          {"xai:grok-4.5", [api: :chat_completions], :xhigh}
+          {"xai:grok-4.5", [], :none},
+          {"xai:grok-4.5", [api: :chat_completions], :none}
         ] do
       model = Models.init_chat_model!(id, opts)
 

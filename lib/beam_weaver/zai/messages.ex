@@ -12,9 +12,10 @@ defmodule BeamWeaver.ZAI.Messages do
   alias BeamWeaver.MapShape
   alias BeamWeaver.Provider.ChatCompletionsWire
 
-  # Media input follows the model's profile: GLM-5.3-Flash reads images, video
-  # and PDFs, by URL or as base64 data, and files uploaded to Z.ai by their id;
-  # the other models take text only. A `nil` profile allows media.
+  # Media input follows the model's profile: GLM-5.4 and the GLM-5.3-Flash
+  # models read images, video and PDFs, by URL or as base64 data, and files
+  # uploaded to Z.ai by their id; the other models take text only. A `nil`
+  # profile allows media.
   @spec to_chat_messages([Message.t()], Profile.t() | nil) :: {:ok, [map()]} | {:error, Error.t()}
   def to_chat_messages(messages, profile) when is_list(messages) do
     messages

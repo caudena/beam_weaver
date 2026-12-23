@@ -50,7 +50,11 @@ defmodule BeamWeaver.DeepSeek.ContractTest do
     assert {:error, name_error} = ChatModel.request_body(model, messages, tools: [invalid_name])
     assert name_error.details.api == :chat_completions
 
-    assert {:error, user_error} = ChatModel.request_body(model, messages, user_id: "invalid user")
+    # DeepSeek requires only the size of a user id.
+    assert {:ok, %{"user_id" => "user 42@example"}} =
+             ChatModel.request_body(model, messages, user_id: "user 42@example")
+
+    assert {:error, user_error} = ChatModel.request_body(model, messages, user_id: String.duplicate("a", 513))
     assert user_error.details.param == :user_id
 
     for param <- [:frequency_penalty, :presence_penalty] do

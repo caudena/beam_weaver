@@ -66,6 +66,7 @@ defmodule BeamWeaver.Core.Tool.Invocation do
 
     with {:ok, parsed_input} <- parse_input(tool, call.input),
          defaulted_input <- Schema.apply_defaults(parsed_input, schema),
+         defaulted_input <- Schema.decode_json_strings(defaulted_input, schema),
          validation_input <- without_injected(defaulted_input, Tool.injected(tool)),
          :ok <- Schema.validate(schema, validation_input),
          input <- inject_call_id(defaulted_input, tool, call),

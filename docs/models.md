@@ -182,6 +182,11 @@ terminal `Error` event carries the failure.
 | `:content_filter` | Handle the rejected request without an automatic identical retry |
 | `:transport_error`, `:http_error` | Inspect transport/status details |
 
+When a provider answers with a `Retry-After` header, as xAI and SubQ do on a
+429, the error's `details.retry_after_ms` holds the wait in milliseconds.
+`ModelRetry` and `BeamWeaver.RetryPolicy` wait at least that long before the
+next attempt, up to the policy's `max_delay`.
+
 Add `ModelRetry` to an agent or implement a bounded direct-call policy for
 failed requests. [Gemini 4 Carbon](providers/google.md#gemini-4) also resumes
 interrupted long-decode hops within a call. `ModelFallback` can choose

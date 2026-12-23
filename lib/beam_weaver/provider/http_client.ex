@@ -5,6 +5,7 @@ defmodule BeamWeaver.Provider.HTTPClient do
 
   alias BeamWeaver.Core.Error
   alias BeamWeaver.Provider.HTTPMetadata
+  alias BeamWeaver.Provider.Multipart
   alias BeamWeaver.Provider.Options
   alias BeamWeaver.Provider.Streaming
   alias BeamWeaver.Transport
@@ -55,6 +56,29 @@ defmodule BeamWeaver.Provider.HTTPClient do
     with {:ok, client} <- authenticate(client, opts) do
       client
       |> build_request(:get, nil, opts)
+      |> do_request(client, opts)
+    end
+  end
+
+  @spec delete(t(), keyword()) :: Transport.result() | {:error, Error.t()}
+  def delete(%__MODULE__{} = client, opts) do
+    with {:ok, client} <- authenticate(client, opts) do
+      client
+      |> build_request(:delete, nil, opts)
+      |> do_request(client, opts)
+    end
+  end
+
+  @doc false
+  # Posts `multipart/form-data`. See `BeamWeaver.Provider.Multipart.encode/1`
+  # for the fields.
+  @spec post_multipart(t(), [Multipart.field()], keyword()) :: Transport.result() | {:error, Error.t()}
+  def post_multipart(%__MODULE__{} = client, fields, opts \\ []) when is_list(fields) do
+    with {:ok, client} <- authenticate(client, opts) do
+      {content_type, body} = Multipart.encode(fields)
+
+      client
+      |> build_request(:post, body, opts, content_type)
       |> do_request(client, opts)
     end
   end
@@ -132,11 +156,11 @@ defmodule BeamWeaver.Provider.HTTPClient do
   def request(%__MODULE__{} = client, body, opts) when is_map(body) or is_binary(body),
     do: build_request(client, :post, body, opts)
 
-  defp build_request(client, method, body, opts) do
+  defp build_request(client, method, body, opts, content_type \\ "application/json") do
     Request.new(
       method: method,
       url: Keyword.get(opts, :endpoint, client.endpoint),
-      headers: headers(client, opts),
+      headers: headers(client, opts, content_type),
       options: [timeout: Keyword.get(opts, :timeout, client.timeout)],
       body: if(is_binary(body), do: body),
       json: if(is_map(body), do: body)
@@ -213,9 +237,9 @@ defmodule BeamWeaver.Provider.HTTPClient do
     |> Keyword.put(:beam_weaver_http_metadata, HTTPMetadata.build(client.provider, request, timeout: timeout))
   end
 
-  defp headers(%__MODULE__{} = client, opts) do
+  defp headers(%__MODULE__{} = client, opts, content_type) do
     [
-      {"content-type", "application/json"}
+      {"content-type", content_type}
     ]
     |> maybe_put_auth(client.auth_header, client.auth_prefix, client.api_key)
     |> Kernel.++(Request.normalize_headers(client.default_headers))

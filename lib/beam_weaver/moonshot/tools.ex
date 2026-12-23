@@ -9,7 +9,9 @@ defmodule BeamWeaver.Moonshot.Tools do
   alias BeamWeaver.OpenAI.ToolCalling
 
   @allowed_types ["builtin_function", "function"]
-  @function_name ~r/^[a-zA-Z0-9_-]{1,64}$/
+  # Kimi's rule for a function name: a letter or underscore, then up to 127
+  # letters, digits, underscores or hyphens.
+  @function_name ~r/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/
   @max_tools 128
 
   @doc "Builds Kimi's built-in web-search tool declaration."

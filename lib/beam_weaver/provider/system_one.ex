@@ -128,9 +128,16 @@ defmodule BeamWeaver.Provider.SystemOne do
 
   defp answer(_, _), do: invalid()
 
-  defp usage(%{"input_tokens" => input, "output_tokens" => output})
-       when is_integer(input) and input >= 0 and is_integer(output) and output >= 0,
-       do: {:ok, %{input_tokens: input, output_tokens: output, total_tokens: input + output}}
+  defp usage(%{"input_tokens" => input, "output_tokens" => output} = usage)
+       when is_integer(input) and input >= 0 and is_integer(output) and output >= 0 do
+    counts = %{input_tokens: input, output_tokens: output, total_tokens: input + output}
+
+    # Image tokens, when the provider reports how many of the input tokens they were.
+    case get_in(usage, ["input_tokens_details", "multimodal_tokens", "image"]) do
+      image when is_integer(image) and image >= 0 -> {:ok, Map.put(counts, :input_token_details, %{image: image})}
+      _absent -> {:ok, counts}
+    end
+  end
 
   defp usage(_), do: invalid()
 

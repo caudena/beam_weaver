@@ -75,6 +75,63 @@ defmodule BeamWeaver.Core.Tool.Schema do
       else: {:ok, value}
   end
 
+  @doc false
+  # A model sometimes sends an array or object argument as a JSON string.
+  # Where the schema takes no string there, the argument is decoded, in the
+  # input the tool receives as well as in validation. Keys are left as given.
+  @spec decode_json_strings(term(), map()) :: term()
+  def decode_json_strings(input, schema) when is_map(input) and not is_struct(input) and is_map(schema) do
+    properties = Map.new(properties(schema), fn {key, spec} -> {to_string(key), spec} end)
+
+    Map.new(input, fn {key, value} ->
+      case Map.fetch(properties, to_string(key)) do
+        {:ok, spec} when is_map(spec) -> {key, decode_json_value(value, spec)}
+        _other -> {key, value}
+      end
+    end)
+  end
+
+  def decode_json_strings(input, _schema), do: input
+
+  defp decode_json_value(value, spec) do
+    value = decode_json_string(value, spec)
+
+    cond do
+      is_map(value) and not is_struct(value) and "object" in json_types(spec) ->
+        decode_json_strings(value, spec)
+
+      is_list(value) and "array" in json_types(spec) ->
+        case schema_value(spec, :items) do
+          {_items_key, item_schema} when is_map(item_schema) -> Enum.map(value, &decode_json_value(&1, item_schema))
+          _other -> value
+        end
+
+      true ->
+        value
+    end
+  end
+
+  # Only a string that is a JSON array or object of the expected kind is
+  # decoded. Anything else is left for validation to report.
+  defp decode_json_string(value, spec) when is_binary(value) do
+    types = json_types(spec)
+
+    with false <- "string" in types,
+         kind when not is_nil(kind) <- json_string_kind(String.trim_leading(value), types),
+         {:ok, decoded} <- BeamWeaver.JSON.decode(value),
+         true <- (kind == :array and is_list(decoded)) or (kind == :object and is_map(decoded)) do
+      decoded
+    else
+      _other -> value
+    end
+  end
+
+  defp decode_json_string(value, _spec), do: value
+
+  defp json_string_kind("[" <> _rest, types), do: if("array" in types, do: :array)
+  defp json_string_kind("{" <> _rest, types), do: if("object" in types, do: :object)
+  defp json_string_kind(_value, _types), do: nil
+
   @spec apply_defaults(map(), map()) :: map()
   def apply_defaults(input, schema) do
     schema
@@ -134,6 +191,8 @@ defmodule BeamWeaver.Core.Tool.Schema do
   end
 
   defp normalize_property(key, value, spec) when is_map(spec) do
+    value = decode_json_string(value, spec)
+
     with :ok <- validate_enum(key, value, schema_value(spec, :enum)),
          :ok <- validate_schema_type(key, value, spec),
          :ok <- validate_bounds(key, value, spec) do

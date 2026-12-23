@@ -38,13 +38,116 @@ Use Chat Completions when your target endpoint requires that contract:
 true = byte_size(Message.text(reply)) > 0
 ```
 
-GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra, GPT-6.1 Sol and GPT-6.1 Terra require
-Responses for tool calls.
+GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra, GPT-6.1 Sol and
+GPT-6.1 Terra require Responses for tool calls. GPT-6-Cyber, GPT-5.6 Cyber and
+the Healthcare and Law configurations answer Responses only.
 GPT-5.6, GPT-6 Sol and GPT-6 Luna require nonreasoning mode for
 that endpoint's tools. Local profiles validate these combinations. Hosted
 tools and reasoning summaries use Responses. Tool-returned media on Chat
 Completions is carried in a following user message rather than a text-only
 tool result.
+
+## GPT-6.3 Astra
+
+`openai:gpt-6.3-astra` is OpenAI's flagship since December 11, 2026. It has a
+1,050,000-token context with up to 922,000 input and 128,000 output tokens,
+takes reasoning effort `:low` through `:max`, and follows the GPT-6.2 request
+rules below: system messages go out as `developer` messages, sampling controls
+and `:none` effort are rejected, and tools need Responses. It has no Pro
+reasoning mode, no Flex and no Ultrafast, and Chat Completions takes no
+`stop:`. BeamWeaver rejects `reasoning: %{mode: "pro"}` and
+`service_tier: :flex` or `:ultrafast` before the request.
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
+Its Standard rates equal GPT-6.2 Astra's: $8.00 input, $0.40 cached input and
+$40.00 output per million tokens, with $10.00 and $20.00 for 30-minute and
+12-hour cache writes. Above 272,000 input tokens the whole request costs
+$16.00, $0.80 and $60.00. Batch costs 0.5× and Fast 2×.
+
+Three Responses features are GPT-6.3 Astra's alone.
+
+**Audio.** An audio block is sent as an `input_audio` part, as a base64 data
+URL or by the ID of a file uploaded to OpenAI. Audio bills as input tokens.
+
+```elixir
+alias BeamWeaver.Core.{ContentBlock, Message}
+
+astra = BeamWeaver.Models.init_chat_model!("openai:gpt-6.3-astra")
+
+question =
+  Message.user([
+    ContentBlock.audio(%{data: Base.encode64("placeholder audio bytes"), mime_type: "audio/mpeg"}),
+    ContentBlock.audio(%{file_id: "file-abc123"}),
+    ContentBlock.text("What is said in these recordings?")
+  ])
+
+{:ok, body} = BeamWeaver.OpenAI.ChatModel.request_body(astra, [question])
+
+[%{"content" => [%{"type" => "input_audio", "audio_url" => "data:audio/mpeg;base64," <> _}, second, _text]}] =
+  body["input"]
+
+%{"type" => "input_audio", "file_id" => "file-abc123"} = second
+```
+
+Raw PCM also names its sample rate: put `sample_rate: 16_000` in the block's
+metadata with `mime_type: "audio/pcm"`. A recording can run 20 minutes.
+[Audio understanding](https://developers.openai.com/api/docs/guides/audio-understanding)
+
+**Video.** `BeamWeaver.OpenAI.ToolCalling.video_read/1` declares the video
+understanding tool. Reference each video in the user message with an
+`input_video_reference` part that names the same execution mode:
+`%{type: "input_video_reference", execution: "server", file_id: "file-abc123"}`.
+The call and result items are kept on the reply and sent back with the next
+turn.
+
+To keep the video in your own storage, give the agent
+`BeamWeaver.OpenAI.ToolCalling.client_video_tools/1`. It declares `video_read`
+in client execution and adds two tools: the model's metadata requests call
+`metadata:` and its read requests call `read:`, and the results go back as
+the matching video output items.
+
+```elixir
+alias BeamWeaver.Core.Message
+alias BeamWeaver.OpenAI.ToolCalling
+
+video_tools =
+  ToolCalling.client_video_tools(
+    metadata: fn %{"video_id" => _id}, _opts ->
+      %{duration_seconds: 12, width: 1920, height: 1080, source_fps: 30, has_audio: false}
+    end,
+    read: fn %{"video_id" => _id, "start_seconds" => from, "end_seconds" => _to}, _opts ->
+      # Sample the frames the request asks for and return them as data URLs.
+      %{frames: [%{timestamp_seconds: from, image_url: "data:image/jpeg;base64,AAAA"}]}
+    end
+  )
+
+astra = BeamWeaver.Models.init_chat_model!("openai:gpt-6.3-astra")
+reference = %{type: "input_video_reference", execution: "client", video_id: "checkout"}
+question = Message.user([reference, %{type: :text, text: "When does the price change?"}])
+
+{:ok, body} = BeamWeaver.OpenAI.ChatModel.request_body(astra, [question], tools: video_tools)
+[%{"type" => "video_read", "execution" => "client"}] = body["tools"]
+```
+
+Pass the tools to `BeamWeaver.Agent.build/1` with the model and the agent
+answers each read until the model replies. `read:` receives `"modalities"`,
+`"frames"` (with `"fps"`, `"size"` and an optional `"crop"`) and
+`"compression"` as well. Return frames in increasing timestamp order and one
+audio clip as `audio: %{start_seconds: seconds, audio_url: data_url}` when
+audio is asked for. Return a string to tell the model why a read is
+unavailable.
+[Video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding)
+
+**Persistent reasoning** gives the model a goal and up to 24 hours per turn.
+Pass `reasoning: %{experimental: %{persistent: %{deadline: "24h"}}}` with
+`tools: [BeamWeaver.OpenAI.ToolCalling.clock()]`, leave the reasoning effort
+unset, and repeat both on every continuation. The reply's `reasoning_deadline`,
+`current_time_reminder` and clock items are kept and replayed in order. When
+the deadline passes, the reply is incomplete with
+`reasoning_deadline_exceeded`, which `BeamWeaver.Provider.Outcome` reports as
+`:budget_exhausted`. It does not combine with `truncation:`, the
+Conversations API or multi-agent.
+[Persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning)
 
 ## GPT-6.2 Astra and Sol
 
@@ -78,7 +181,21 @@ Trusted Access approval. Its published Standard token rates match Astra
 through at least December 31, 2026.
 [Astra for Law release](https://openai.com/index/astra-law-6-2/), [Legal configuration pricing](https://developers.openai.com/api/docs/pricing#legal-model-configurations)
 
-For asynchronous jobs on GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra or GPT-6 Luna,
+### Healthcare configurations
+
+A Healthcare configuration pairs a model with a harness for clinical
+questions. Add `-healthcare` to the model's ID:
+`openai:gpt-6.3-astra-healthcare`, `gpt-6.2-astra-healthcare`,
+`gpt-6.2-sol-healthcare`, `gpt-6-astra-healthcare`, `gpt-6.1-sol-healthcare`,
+`gpt-6.1-terra-healthcare` and `gpt-6-luna-healthcare`. They answer Responses
+only, for customers OpenAI finds eligible, and follow the request rules of the
+model they are built on. Each bills at that model's token rates, as a
+promotional price through at least December 31, 2026. To search OpenAI's index
+of medical sources without the live web, pass
+`BeamWeaver.OpenAI.ToolCalling.web_search(type: "web_search", external_web_access: false)`.
+[Healthcare model configurations](https://help.openai.com/en/articles/20001656-healthcare-model-configurations-in-the-openai-api)
+
+For asynchronous jobs on GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra or GPT-6 Luna,
 build the request with `OpenAI.ChatModel.request_body/3` using
 `background: true`, `service_tier: :default`, and
 `background_options: %{completion_window: "2h"}` or `"8h"` for the window.
@@ -94,8 +211,9 @@ nonstreaming windows discount eligible Standard token rates by 30% and 40%.
   tokens. It supports effort `:none` through `:max` (excluding `:minimal`)
   and defaults to `:medium`. Use `:none` for sampling controls and
   Responses for tools. [GPT-6.1 Terra model specification](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
-- `openai:gpt-6-cyber` requires Daybreak Red and separate model approval.
-  On Responses, pass `access_programs: %{cyber: "daybreak_red"}` and your
+- `openai:gpt-6-cyber` requires Daybreak Red and separate model approval and
+  answers Responses only.
+  Pass `access_programs: %{cyber: "daybreak_red"}` and your
   application's `safety_identifier:`. [Daybreak setup](https://developers.openai.com/api/docs/guides/daybreak#set-up-gpt-6-cyber)
 - `openai:gpt-6-rosalind` is available through Responses to organizations
   approved for Rosalind Research. [OpenAI API changelog](https://developers.openai.com/api/docs/changelog)
@@ -128,7 +246,7 @@ the request to a different model. [OpenAI Daybreak model matrix](https://develop
 
 | Named API models | Required organization approval | Value to send in Responses |
 | --- | --- | --- |
-| `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra` | Red | `daybreak_blue` |
+| `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra` | Red | `daybreak_blue` |
 | `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` | Blue or Red | `daybreak_blue` |
 | `gpt-6-cyber` | Red plus separate model approval | `daybreak_red` |
 | `gpt-5.6-cyber` | Red | `daybreak_red` |
@@ -138,11 +256,14 @@ a request locally so you can inspect both fields before sending it.
 
 ```elixir
 alias BeamWeaver.Core.Message
-alias BeamWeaver.OpenAI.ChatModel
 
-model = BeamWeaver.Models.init_chat_model!("openai:gpt-6.2-sol")
-{:ok, body} = ChatModel.request_body(model, [Message.user("Summarize this change.")],
-  access_programs: %{cyber: :daybreak_blue})
+sol = BeamWeaver.Models.init_chat_model!("openai:gpt-6.2-sol")
+
+{:ok, body} =
+  BeamWeaver.OpenAI.ChatModel.request_body(sol, [Message.user("Summarize this change.")],
+    access_programs: %{cyber: :daybreak_blue}
+  )
+
 %{"model" => "gpt-6.2-sol", "access_programs" => %{"cyber" => "daybreak_blue"}} = body
 ```
 
@@ -432,27 +553,43 @@ The table lists checked-in model profiles. A dash indicates a limit that is inap
 
 | Model | Input / output tokens | Operations and capabilities |
 | --- | --- | --- |
+| `openai:chat-latest` | 272,000 / 128,000 | chat; text, image, PDF; tools; structured output |
 | `openai:gpt-5.4` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5.4-mini` | 400,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-5.4-mini` | 272,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.4-pro` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.5` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.5-pro` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.6-cyber` | 272,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5.6-luna` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-5.6-luna` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-5.6-sol` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-5.6-terra` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-6-astra` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-5.6-terra` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6-astra` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6-astra-healthcare` | — / — | chat; text; reasoning |
+| `openai:gpt-6-astra-law` | — / — | chat; text; reasoning |
 | `openai:gpt-6-cyber` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
-| `openai:gpt-6-luna` | 1,050,000 / 128,000 | chat, decision; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6-luna` | 922,000 / 128,000 | chat, decision; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6-luna-healthcare` | — / — | chat; text; reasoning |
 | `openai:gpt-6-rosalind` | — / — | chat; text; reasoning |
-| `openai:gpt-6-sol` | 1,050,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6-sol` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
 | `openai:gpt-6.1-sol` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6.1-sol-healthcare` | — / — | chat; text; reasoning |
 | `openai:gpt-6.1-terra` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6.1-terra-healthcare` | — / — | chat; text; reasoning |
 | `openai:gpt-6.2-astra` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6.2-astra-healthcare` | — / — | chat; text; reasoning |
 | `openai:gpt-6.2-astra-law` | — / — | chat; text; reasoning |
 | `openai:gpt-6.2-sol` | 922,000 / 128,000 | chat; text, image, PDF; tools; structured output; reasoning |
+| `openai:gpt-6.2-sol-healthcare` | — / — | chat; text; reasoning |
+| `openai:gpt-6.3-astra` | 922,000 / 128,000 | chat; text, image, PDF, audio; tools; structured output; reasoning |
+| `openai:gpt-6.3-astra-healthcare` | — / — | chat; text; reasoning |
+| `openai:gpt-image-2.5-flare` | — / — | image; text, image |
+| `openai:gpt-image-2.5-flare-2026-09-08` | — / — | image; text, image |
+| `openai:gpt-image-2.5-sunburst` | — / — | image; text, image |
+| `openai:gpt-image-2.5-sunburst-2026-09-08` | — / — | image; text, image |
 | `openai:gpt-image-2.6-flare` | — / — | image; text, image |
 | `openai:gpt-image-2.6-sunburst` | — / — | image; text, image |
+| `openai:gpt-rosalind-discovery` | — / — | chat; text; reasoning |
+| `openai:gpt-rosalind-research` | — / — | chat; text; reasoning |
 | `openai:text-embedding-3-large` | 8,191 / — | embedding; text |
 | `openai:text-embedding-3-small` | 8,191 / — | embedding; text |
 

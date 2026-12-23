@@ -1,6 +1,6 @@
 defmodule BeamWeaver.Google.Decisions.Question do
   @moduledoc """
-  Questions for Gemini Decision 1.
+  Questions for Gemini Decision models.
 
   Each question takes text instructions. A choice uses a map from option names
   to descriptions. A score uses a list of descriptions ordered from lowest to

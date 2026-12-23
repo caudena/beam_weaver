@@ -45,6 +45,41 @@ defmodule BeamWeaver.DeepSeek do
   @spec tools() :: module()
   def tools, do: Tools
 
+  @weekdays ~w(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
+
+  @doc """
+  Builds a `latest_reminder` message, which tells the model the date and the
+  user's location, platform and language, as DeepSeek Chat does.
+
+  Put it directly before the user message it belongs to. Chat Completions
+  takes it; Responses does not. Keep the reminders of earlier turns in the
+  history, which keeps the conversation's cache prefix stable.
+
+  Options: `location:` (may be empty), `platform:` (`"Web"`, the default, or
+  `"App"`), `language:` (the language's name in that language, `"English"` by
+  default) and `weekday:`, the weekday of `date` written in that language. In
+  English the weekday is derived from a `Date`.
+
+      BeamWeaver.DeepSeek.latest_reminder(~D[2026-11-11], location: "Singapore")
+  """
+  @spec latest_reminder(Date.t() | String.t(), keyword()) :: BeamWeaver.Core.Message.t()
+  def latest_reminder(date, opts \\ []) do
+    language = Keyword.get(opts, :language, "English")
+    platform = opts |> Keyword.get(:platform, "Web") |> to_string()
+
+    weekday =
+      case {Keyword.get(opts, :weekday), date, language} do
+        {nil, %Date{} = date, "English"} -> Enum.at(@weekdays, Date.day_of_week(date) - 1)
+        {nil, _date, _language} -> raise ArgumentError, "latest_reminder needs weekday: written in #{language}"
+        {weekday, _date, _language} -> to_string(weekday)
+      end
+
+    if platform not in ["Web", "App"], do: raise(ArgumentError, "latest_reminder platform is \"Web\" or \"App\"")
+
+    content = Enum.join([to_string(date), weekday, Keyword.get(opts, :location, ""), platform, language], ",")
+    BeamWeaver.Core.Message.system(content, metadata: %{deepseek_role: "latest_reminder"})
+  end
+
   defp provider_opts(opts) do
     opts
     |> ChatOptions.keyword_options()

@@ -36,7 +36,9 @@ and whole-run timeouts. Preserve full returned messages for subsequent tool roun
 K3 always reasons. Set `reasoning_effort:` to `:low`, `:high` or `:max`
 (the default). It supports required tool choice and dynamic tool loading.
 
-Sampling values are fixed for these profiles; unsupported temperature/top-p
+Moonshot cuts a non-streaming request at 900 seconds and still bills it, so
+stream long generations and set `timeout:` to match. Sampling values are fixed
+for these profiles; unsupported temperature/top-p
 values fail locally. `max_tokens:` maps to the native completion budget.
 `base_url:` chooses the native root/gateway. Request metadata is unsupported;
 use `trace_metadata:` for application tracing. `logprobs:`, `top_logprobs:`
@@ -54,10 +56,15 @@ back with any tool results. Pass `reasoning_effort:` and
 Use `BeamWeaver.Moonshot.Tools.responses_web_search/1` for hosted web
 search. Pass `include: ["web_search_call.action.sources"]` for source
 pages, or include `"web_search_call.results"` for image search results.
+Each search the hosted tool runs costs $0.005.
 Kimi Responses takes `tool_choice: :auto`, inline images, and native
 JSON-schema output. [Kimi Responses API](https://platform.kimi.ai/docs/api/responses)
 
 ## Tools on K3
+
+A function name starts with a letter or underscore and continues with up to
+127 letters, digits, underscores or hyphens. Other names fail before the
+request.
 
 Dynamic tool messages add tools partway through a conversation. This example
 checks the returned call and executes it locally:
@@ -86,6 +93,29 @@ messages = [Message.user("Call delivery_day for A-1001."), BeamWeaver.Moonshot.T
 ```
 
 Use ordinary agent tools for a static tool set. Hosted web search uses the Responses API.
+
+## Request signatures
+
+A request signature proves that the Kimi API itself accepted a request for
+the model you named, rather than an intermediary answering with another one.
+Pass a random nonce as `request_nonce:` and the reply's
+`response_metadata.request_signature` holds the nonce, the timestamp and
+signature Kimi answered with, and the model. `Client.verify_signature/3` asks
+Kimi whether they are genuine:
+
+```elixir
+alias BeamWeaver.Moonshot.Client
+
+nonce = Client.request_nonce()
+{:ok, signed} = ChatModel.invoke(k3, "Reply with the word ready.", request_nonce: nonce)
+
+{:ok, %{"valid" => true}} = Client.verify_signature(Client.new(), signed.response_metadata.request_signature)
+```
+
+It works on Chat Completions and Responses. Kimi keeps no record of nonces,
+so the same values verify again. A valid signature says the request was
+accepted, not that its reply is complete.
+[Verify Request Signature](https://platform.kimi.ai/docs/api/signatures-verify)
 
 ## Structured output and caching
 
@@ -119,6 +149,8 @@ question =
 true = reply |> Message.text() |> String.downcase() |> String.contains?("red")
 ```
 
+The videos of one request can run 500 seconds in total, and a video kept in
+earlier messages counts again on each later request.
 Images returned by tools are carried in a following user message alongside
 the textual tool result. PDF/file inputs are not supported. Token estimates
 use `Moonshot.ChatModel.count_tokens/3`. Files, Batch and Balance management

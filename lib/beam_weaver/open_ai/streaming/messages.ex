@@ -161,9 +161,10 @@ defmodule BeamWeaver.OpenAI.Streaming.Messages do
 
   defp apply_message_chunk_event(_event, state), do: state
 
-  defp chat_reasoning_delta(%{provider: :subq} = state, %{"reasoning" => text} = delta) when is_binary(text) do
-    {emit_message_chunk(state, Messages.ai_chunk([ContentBlock.reasoning(text)])), Map.delete(delta, "reasoning")}
-  end
+  # SubQ streams its reasoning as one encrypted string. It belongs to the
+  # finished reply, for the next turn, and is not a reasoning chunk to show.
+  defp chat_reasoning_delta(%{provider: :subq} = state, %{"reasoning" => _encrypted} = delta),
+    do: {state, Map.delete(delta, "reasoning")}
 
   defp chat_reasoning_delta(state, delta), do: {state, delta}
 

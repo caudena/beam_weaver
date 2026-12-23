@@ -82,6 +82,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
 
   @anthropic_params [
     :betas,
+    :billing_policy,
     :cache_control,
     :compaction,
     :container,
@@ -149,15 +150,15 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :x_grok_conv_id
   ]
 
+  # xAI removed live search (`web_search_options`) and its Chat Completions
+  # endpoint rejects `frequency_penalty` and `presence_penalty` on current models.
   @xai_chat_completions_params [
     :deferred,
-    :frequency_penalty,
     :guidelines,
     :max_completion_tokens,
     :max_tokens,
     :n,
     :parallel_tool_calls,
-    :presence_penalty,
     :prompt_cache_key,
     :reasoning_effort,
     :response_format,
@@ -174,7 +175,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :tools,
     :top_p,
     :user,
-    :web_search_options,
     :x_grok_conv_id
   ]
 
@@ -188,6 +188,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :prediction,
     :presence_penalty,
     :prompt_cache_key,
+    :request_nonce,
     :response_format,
     :safety_identifier,
     :stop,
@@ -234,6 +235,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :max_tokens,
     :reasoning_effort,
     :response_format,
+    :safety_check,
     :stop,
     :stream,
     :stream_options,
@@ -241,6 +243,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :structured_output,
     :temperature,
     :thinking,
+    :title,
     :tool_choice,
     :tools,
     :top_logprobs,
@@ -257,10 +260,12 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
     :reasoning,
     :reasoning_effort,
     :response_format,
+    :safety_check,
     :stream,
     :structured_output,
     :temperature,
     :text,
+    :title,
     :tool_choice,
     :tools,
     :top_logprobs,
@@ -269,6 +274,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.Params do
   ]
 
   @google_params [
+    :cache_control,
     :cached_content,
     :candidate_count,
     :code_execution,

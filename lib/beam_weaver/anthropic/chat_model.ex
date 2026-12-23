@@ -35,6 +35,7 @@ defmodule BeamWeaver.Anthropic.ChatModel do
             api_key: nil,
             anthropic_version: "2023-06-01",
             betas: [],
+            billing_policy: nil,
             default_headers: [],
             extra_body: %{},
             cache_control: nil,

@@ -364,15 +364,19 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
     assert error.details.model == "claude-opus-4-8"
     assert Enum.sort(error.details.params) == [:temperature, :top_k, :top_p]
 
-    assert {:ok, body} =
-             ChatModel.request_body(model, [Message.user("hello")],
-               temperature: 1.0,
-               top_p: 0.99
-             )
+    # Claude 4.7 and later take each control only at its default, and never both.
+    assert {:ok, %{"temperature" => 1.0} = body} =
+             ChatModel.request_body(model, [Message.user("hello")], temperature: 1.0)
 
-    assert body["temperature"] == 1.0
-    assert body["top_p"] == 0.99
     refute Map.has_key?(body, "top_k")
+
+    assert {:ok, %{"top_p" => 0.99}} = ChatModel.request_body(model, [Message.user("hello")], top_p: 0.99)
+
+    for sampling <- [[temperature: 1.0, top_p: 0.99], [top_p: 1]] do
+      assert {:error, error} = ChatModel.request_body(model, [Message.user("hello")], sampling)
+      assert error.type == :unsupported_model_param
+      assert Enum.sort(error.details.params) == Enum.sort(Keyword.keys(sampling))
+    end
   end
 
   test "Claude Opus 4.8 requires adaptive thinking when thinking is enabled" do
@@ -589,7 +593,7 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
     assert incompatible_prefill.type == :invalid_message
   end
 
-  test "Claude Opus 5 rejects unsupported sampling controls and web fetch" do
+  test "Claude Opus 5 rejects unsupported sampling controls and takes web fetch" do
     model = ChatModel.new(model: "claude-opus-5")
 
     assert {:error, sampling_error} =
@@ -598,12 +602,24 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
     assert sampling_error.type == :unsupported_model_param
     assert sampling_error.details.params == [:temperature]
 
-    assert {:error, tool_error} =
+    assert {:ok, %{"tools" => [%{"type" => "web_fetch_20260318"}]}} =
              ChatModel.request_body(model, [Message.user("hello")], tools: [Tools.web_fetch()])
+  end
 
-    assert tool_error.type == :unsupported_feature
-    assert tool_error.details.params == [:tools]
-    assert tool_error.details.unsupported_server_tools == [:web_fetch]
+  test "fast mode adds the research preview header on Claude Opus 5 only" do
+    messages = [Message.user("hello")]
+
+    assert {:ok, %{"speed" => "fast", "betas" => ["fast-mode-2026-02-01"]}} =
+             ChatModel.request_body(ChatModel.new(model: "claude-opus-5"), messages, speed: :fast)
+
+    assert {:ok, body} = ChatModel.request_body(ChatModel.new(model: "claude-opus-5-5"), messages, speed: :fast)
+    assert body["speed"] == "fast"
+    refute Map.has_key?(body, "betas")
+
+    for id <- ["claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6"] do
+      {:ok, profile} = BeamWeaver.Models.ProfileRegistry.fetch(:anthropic, id)
+      refute Map.has_key?(profile.extra, :fast_mode_price_multiplier)
+    end
   end
 
   test "Claude Sonnet 5 uses adaptive thinking effort and rejects deprecated controls" do
@@ -1288,9 +1304,18 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
       end
     end
 
+    # Claude 4.6 and later reject a prefilled reply. Earlier models take one.
+    for model_id <- ["claude-sonnet-4-6", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-fable-5"] do
+      assert {:error, %{type: :invalid_message}} =
+               ChatModel.request_body(
+                 ChatModel.new(model: model_id),
+                 [Message.user("Complete this"), Message.assistant("Answer:")]
+               )
+    end
+
     assert {:ok, _body} =
              ChatModel.request_body(
-               ChatModel.new(model: "claude-sonnet-4-6"),
+               ChatModel.new(model: "claude-haiku-4-5"),
                [Message.user("Complete this"), Message.assistant("Answer:")]
              )
   end
@@ -1506,5 +1531,118 @@ defmodule BeamWeaver.Anthropic.ChatModelTest do
 
       assert {:ok, %{"metadata" => %{"user_id" => ^user_id}}} = ChatModel.request_body(model, [Message.user("ping")])
     end
+  end
+
+  test "linked billing sends billing_policy and its beta header" do
+    model = ChatModel.new(model: "claude-sonnet-5-5")
+    messages = [Message.user("hello")]
+
+    for policy <- [:user_profile, "user_profile", %{bill_to: :user_profile}] do
+      assert {:ok, body} =
+               ChatModel.request_body(model, messages, billing_policy: policy, user_profile_id: "uprof_01")
+
+      assert body["billing_policy"] == %{"type" => "billing_policy", "bill_to" => "user_profile"}
+      assert "user-profiles-billing-2026-10-01" in body["betas"]
+    end
+
+    billed = ChatModel.new(model: "claude-sonnet-5-5", billing_policy: :self)
+    assert {:ok, %{"billing_policy" => %{"bill_to" => "self"}}} = ChatModel.request_body(billed, messages)
+
+    assert {:ok, body} = ChatModel.request_body(model, messages)
+    refute Map.has_key?(body, "billing_policy")
+    refute Map.has_key?(body, "betas")
+
+    assert {:error, error} = ChatModel.request_body(model, messages, billing_policy: :customer)
+    assert error.details.params == [:billing_policy]
+  end
+
+  test "mcp-client-2026-11-21 is sent as the only MCP connector header" do
+    model = ChatModel.new(model: "claude-opus-5-5")
+    servers = [%{type: "url", url: "https://mcp.example.test/mcp", name: "mcp"}]
+    toolset = Tools.mcp_toolset(mcp_server_name: "mcp", tools: [%{name: "chart"}])
+
+    assert {:ok, body} =
+             ChatModel.request_body(model, [Message.user("chart it")],
+               mcp_servers: servers,
+               tools: [toolset],
+               betas: ["mcp-client-2026-11-21"]
+             )
+
+    assert Enum.filter(body["betas"], &String.starts_with?(&1, "mcp-client-")) == ["mcp-client-2026-11-21"]
+
+    assert {:ok, body} =
+             ChatModel.request_body(model, [Message.user("chart it")], mcp_servers: servers, tools: [toolset])
+
+    assert Enum.filter(body["betas"], &String.starts_with?(&1, "mcp-client-")) == ["mcp-client-2026-09-15"]
+  end
+
+  test "adaptive thinking keeps a forced tool choice and extended thinking drops it" do
+    tool = %{name: "lookup", description: "Look up.", input_schema: %{"type" => "object"}}
+    messages = [Message.user("look it up")]
+
+    for id <- ["claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-opus-4-8", "claude-haiku-5-5"] do
+      model = ChatModel.new(model: id)
+      assert ChatModel.forced_tool_choice?(model, effort: :high)
+
+      assert {:ok, body} = ChatModel.request_body(model, messages, tools: [tool], tool_choice: :any, effort: :high)
+      assert body["thinking"]["type"] == "adaptive"
+      assert body["tool_choice"] == %{"type" => "any"}
+    end
+
+    extended = ChatModel.new(model: "claude-sonnet-4-6", thinking: %{type: :enabled, budget_tokens: 2_048})
+    refute ChatModel.forced_tool_choice?(extended, [])
+    assert {:ok, body} = ChatModel.request_body(extended, messages, tools: [tool], tool_choice: :any)
+    refute Map.has_key?(body, "tool_choice")
+
+    refute ChatModel.forced_tool_choice?(ChatModel.new(model: "claude-opus-5-5"), [])
+  end
+
+  test "the Claude catalog follows Anthropic's lifecycle and model tables" do
+    fetch = &BeamWeaver.Models.ProfileRegistry.fetch(:anthropic, &1)
+
+    assert {:ok, sonnet_5} = fetch.("claude-sonnet-5")
+    assert sonnet_5.release_date == "2026-06-30"
+    assert sonnet_5.extra.retirement_not_before == "2027-06-30"
+
+    for {id, minimum} <- [
+          {"claude-fable-5", 512},
+          {"claude-mythos-5", 512},
+          {"claude-opus-4-8", 1024},
+          {"claude-opus-4-7", 2048},
+          {"claude-opus-4-6", 4096},
+          {"claude-sonnet-4-6", 1024},
+          {"claude-haiku-4-5", 4096}
+        ] do
+      assert {:ok, %{extra: %{prompt_cache_min_tokens: ^minimum}}} = fetch.(id)
+    end
+
+    for id <- ["claude-fable-5", "claude-mythos-5"] do
+      assert {:error, error} =
+               ChatModel.request_body(ChatModel.new(model: id), [Message.user("hi")], thinking: %{type: :disabled})
+
+      assert error.details.params == [:thinking]
+    end
+
+    assert {:ok, %{extra: %{availability: :verified_access, server_side_fallbacks: false}}} = fetch.("claude-mythos-5")
+    assert {:ok, %{extra: %{availability: :verified_access}}} = fetch.("claude-mythos-5-1")
+
+    assert {:ok, %{extra: fable}} = fetch.("claude-fable-5-2")
+    refute Map.has_key?(fable, :batch_max_output_tokens)
+    assert {:ok, %{extra: %{batch_max_output_tokens: 300_000}}} = fetch.("claude-opus-5-5")
+    assert {:ok, %{extra: %{batch_max_output_tokens: 300_000}}} = fetch.("claude-sonnet-4-6")
+
+    for {id, replacement, message} <- [
+          {"claude-sonnet-4-20250514", "claude-sonnet-5-5", "Anthropic model is retired"},
+          {"claude-opus-4", "claude-opus-4-8", "Anthropic model is retired"},
+          {"claude-3-7-sonnet-20250219", "claude-sonnet-5-5", "Anthropic model is retired"},
+          {"claude-sonnet-4-5", "claude-sonnet-5-6", "Anthropic model is retired"},
+          {"claude-opus-4-5", "claude-opus-5-6", "Anthropic model is deprecated"}
+        ] do
+      assert {:error, %Error{type: :deprecated_model, message: ^message} = error} = fetch.(id)
+      assert error.details.replacement == replacement
+    end
+
+    assert {:error, %{details: %{deprecated_at: "2026-11-23", shutdown_date: "2027-01-22"}}} =
+             fetch.("claude-opus-4-5-20251101")
   end
 end

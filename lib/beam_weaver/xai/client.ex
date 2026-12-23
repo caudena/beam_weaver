@@ -169,6 +169,10 @@ defmodule BeamWeaver.XAI.Client do
       |> HTTPClient.get(opts)
 
     case result do
+      # A pending completion answers 202 with an empty body.
+      {:ok, %BeamWeaver.Transport.Response{status: 202, body: body}} when body in [nil, "", %{}] ->
+        {:ok, {:pending, %{}}}
+
       {:ok, %BeamWeaver.Transport.Response{status: 202} = response} ->
         with {:ok, body} <- ResponseDecoder.json({:ok, %{response | status: 200}}, opts, decoder()) do
           {:ok, {:pending, body}}

@@ -215,16 +215,45 @@ defmodule BeamWeaver.Core.ContentBlock.Normalizer do
       fields = media_fields(map)
 
       ContentBlock.audio(
-        if is_map(input_audio),
-          do: %{
+        cond do
+          is_map(input_audio) ->
+            %{
+              fields
+              | data: get(input_audio, :data),
+                mime_type: get(input_audio, :mime_type) || get(input_audio, :format)
+            }
+
+          # A Responses audio part: `audio_url` holds a base64 data URL.
+          is_binary(get(map, :audio_url)) ->
+            audio_url_fields(fields, get(map, :audio_url), get(map, :format))
+
+          true ->
             fields
-            | data: get(input_audio, :data),
-              mime_type: get(input_audio, :mime_type) || get(input_audio, :format)
-          },
-          else: fields
+        end
       )
     end
   end
+
+  defp audio_url_fields(fields, "data:" <> rest = url, format) do
+    case String.split(rest, ";base64,", parts: 2) do
+      [mime_type, data] ->
+        metadata =
+          case format do
+            %{} ->
+              Map.merge(fields.metadata || %{}, MapShape.reject_nil_values(%{sample_rate: get(format, :sample_rate)}))
+
+            _other ->
+              fields.metadata
+          end
+
+        %{fields | data: data, mime_type: mime_type, metadata: metadata}
+
+      _other ->
+        %{fields | url: url}
+    end
+  end
+
+  defp audio_url_fields(fields, url, _format), do: %{fields | url: url}
 
   # The file can sit in a nested `file` map, as in OpenAI Chat Completions and
   # Z.ai parts: `%{"type" => "file", "file" => %{"file_url" => url}}`, or

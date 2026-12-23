@@ -22,16 +22,55 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
   @input_item_types ~w(configuration_update mcp_approval_response tool_search_output apply_patch_call_output
                        additional_tools)
 
+  # Client-executed video calls and the items that answer them. The model asks
+  # for a video's metadata or for the frames and audio of a time range, and the
+  # application answers with the matching output item.
+  @client_video_calls %{
+    "video_read_call" => "video_read_call_output",
+    "video_metadata_call" => "video_metadata_call_output"
+  }
+
   @spec to_responses_input([Message.t()], keyword()) :: {:ok, [map()]} | {:error, Error.t()}
   def to_responses_input(messages, opts \\ [])
 
   def to_responses_input(messages, opts) when is_list(messages) and is_list(opts) do
+    opts = Keyword.put_new_lazy(opts, :client_video_calls, fn -> client_video_calls(messages) end)
     Result.flat_traverse(messages, &to_response_input(&1, opts))
   end
 
   def to_responses_input(_messages, _opts) do
     {:error, Error.new(:invalid_messages, "OpenAI input messages must be a list")}
   end
+
+  @doc false
+  # The client-executed video calls of a conversation: each call id with the
+  # type of the item that answers it. A request that continues a stored
+  # response sends only the newer messages, so the calls are collected from
+  # the whole conversation first.
+  @spec client_video_calls([Message.t()]) :: %{optional(String.t()) => String.t()}
+  def client_video_calls(messages) when is_list(messages) do
+    for %Message{role: :assistant} = message <- messages,
+        item <- reply_items(message),
+        output_type = @client_video_calls[item["type"]],
+        item["execution"] == "client" and is_binary(item["call_id"]),
+        into: %{},
+        do: {item["call_id"], output_type}
+  end
+
+  def client_video_calls(_messages), do: %{}
+
+  defp reply_items(%Message{response_metadata: %{provider_replay: %{content: [_ | _] = content}}}),
+    do: Enum.filter(content, &is_map/1)
+
+  defp reply_items(%Message{content: content}) when is_list(content) do
+    Enum.flat_map(content, fn
+      %ContentBlock.Unknown{value: %{} = value} -> [MessageParts.stringify_keys(value)]
+      %{raw_provider_block: %{} = raw} -> [raw]
+      _block -> []
+    end)
+  end
+
+  defp reply_items(_message), do: []
 
   @spec tool_to_openai(term()) :: map()
   def tool_to_openai(tool), do: Renderer.openai_tool!(tool)
@@ -111,22 +150,19 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
   def stored?(%{raw_provider_response: %{"store" => false}}), do: false
   def stored?(_metadata), do: true
 
-  defp to_response_input(%Message{role: :tool} = message, _opts) do
+  defp to_response_input(%Message{role: :tool} = message, opts) do
     call_id = message.tool_call_id || message.id
+    video_output = opts |> Keyword.get(:client_video_calls, %{}) |> Map.get(call_id)
 
-    if is_binary(call_id) and call_id != "" do
-      with {:ok, output} <- tool_output(message.content) do
-        {:ok,
-         %{
-           "type" => "function_call_output",
-           "call_id" => call_id,
-           "output" => output
-         }
-         |> MessageParts.put_optional("name", message.name)
-         |> MessageParts.put_optional("namespace", ChatCompletionsWire.metadata_value(message.metadata, :namespace))}
-      end
-    else
-      {:error, Error.new(:invalid_tool_message, "tool messages require a tool_call_id or id")}
+    cond do
+      is_binary(video_output) ->
+        {:ok, video_call_output(video_output, call_id, message.content)}
+
+      is_binary(call_id) and call_id != "" ->
+        function_call_output(message, call_id)
+
+      true ->
+        {:error, Error.new(:invalid_tool_message, "tool messages require a tool_call_id or id")}
     end
   end
 
@@ -146,9 +182,10 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
         end
       end)
 
+    # A client video call goes back as its own item, not as a function call.
     present_calls =
       native_items
-      |> Enum.filter(&(&1["type"] == "function_call"))
+      |> Enum.filter(&(&1["type"] == "function_call" or is_map_key(@client_video_calls, &1["type"])))
       |> MapSet.new(& &1["call_id"])
 
     missing_calls =
@@ -189,6 +226,41 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
 
   defp to_response_input(_message, _opts) do
     {:error, Error.new(:invalid_message, "expected a BeamWeaver message")}
+  end
+
+  # The answer to a client video call: the tool's result as the item's
+  # `output`. A result that is not a JSON object goes as text, which OpenAI
+  # reads as the reason the media is unavailable.
+  defp video_call_output(type, call_id, content) do
+    output =
+      case content do
+        %{} = map ->
+          MessageParts.stringify_keys(map)
+
+        _other ->
+          text = ChatCompletionsWire.tool_output(content)
+
+          case is_binary(text) && BeamWeaver.JSON.decode(text) do
+            {:ok, %{} = decoded} -> decoded
+            _not_an_object -> text
+          end
+      end
+
+    item = %{"type" => type, "call_id" => call_id, "execution" => "client", "output" => output}
+    if type == "video_read_call_output", do: Map.put(item, "status", "completed"), else: item
+  end
+
+  defp function_call_output(message, call_id) do
+    with {:ok, output} <- tool_output(message.content) do
+      {:ok,
+       %{
+         "type" => "function_call_output",
+         "call_id" => call_id,
+         "output" => output
+       }
+       |> MessageParts.put_optional("name", message.name)
+       |> MessageParts.put_optional("namespace", ChatCompletionsWire.metadata_value(message.metadata, :namespace))}
+    end
   end
 
   # A message whose blocks all went as items of their own adds no message.
@@ -295,7 +367,7 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
   defp portable_tool_output?(blocks) do
     Enum.all?(blocks, fn
       text when is_binary(text) -> true
-      %{type: type} when type in [:text, :plain_text, :image, :image_url, :file] -> true
+      %{type: type} when type in [:text, :plain_text, :image, :image_url, :file, :audio] -> true
       _other -> false
     end)
   end
@@ -383,6 +455,9 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
   defp content_block_to_openai(%{type: :file, file_id: file_id} = block) when is_binary(file_id),
     do: input_part(%{"type" => "input_file", "file_id" => file_id}, block)
 
+  defp content_block_to_openai(%{type: :audio, file_id: file_id} = block) when is_binary(file_id),
+    do: put_prompt_cache_breakpoint(%{"type" => "input_audio", "file_id" => file_id}, block)
+
   defp content_block_to_openai(%{type: type, base64: data} = block) when type in [:file, :audio] and is_binary(data),
     do: inline_part(type, data, block)
 
@@ -427,14 +502,20 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
     |> input_part(block)
   end
 
+  # Responses takes audio as a base64 data URL (or an uploaded file id). Raw
+  # PCM also names its sample rate in `format`.
   defp inline_part(:audio, data, block) do
-    %{
-      "type" => "input_audio",
-      "input_audio" => %{
-        "data" => data,
-        "format" => MessageParts.audio_format(Map.get(block, :mime_type) || Map.get(block, :format))
-      }
-    }
+    mime_type = MessageParts.audio_mime_type(Map.get(block, :mime_type) || Map.get(block, :format))
+
+    format =
+      case block_option(block, :sample_rate) do
+        rate when is_integer(rate) and mime_type == "audio/pcm" -> %{"type" => mime_type, "sample_rate" => rate}
+        _other -> nil
+      end
+
+    %{"type" => "input_audio", "audio_url" => MessageParts.data_url(mime_type, data)}
+    |> MessageParts.put_optional("format", format)
+    |> put_prompt_cache_breakpoint(block)
   end
 
   defp assistant_content_items(%Message{content: ""}, _opts), do: []
@@ -542,7 +623,13 @@ defmodule BeamWeaver.OpenAI.Messages.Request do
     if ChatCompletionsWire.content_has_tool_call?(content) do
       []
     else
-      Enum.map(tool_calls, &tool_call_to_function_call_item(&1, opts)) ++ invalid_call_items(message, opts)
+      # A client video call is replayed from the reply's content as its own item.
+      video_calls = client_video_calls([message])
+
+      tool_calls
+      |> Enum.reject(&is_map_key(video_calls, Map.get(&1, :call_id) || Map.get(&1, :id)))
+      |> Enum.map(&tool_call_to_function_call_item(&1, opts))
+      |> Kernel.++(invalid_call_items(message, opts))
     end
   end
 

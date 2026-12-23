@@ -554,6 +554,109 @@ defmodule BeamWeaver.DeepSeek.ClientTest do
     refute_received :secret_resolved
   end
 
+  test "Files API uploads with purpose first and lists, retrieves and deletes by ID" do
+    for suffix <- ["", "/v1", "/beta"] do
+      assert Client.new(base_url: "https://deepseek.test" <> suffix).files_endpoint == "https://deepseek.test/files"
+    end
+
+    file = %{"id" => "file-api-1", "object" => "file", "bytes" => 4, "filename" => "report.pdf"}
+    client = test_client(response_body: Jason.encode!(file))
+
+    assert {:ok, ^file} =
+             Client.upload_file(client, "%PDF",
+               filename: "report.pdf",
+               purpose: :rich_layout_recognition,
+               content_type: "application/pdf",
+               expires_after: 3_600,
+               timeout: 120_000
+             )
+
+    assert_received {:request, request, opts}
+    assert request.method == :post
+    assert request.url == "https://deepseek.test/files"
+    assert opts[:timeout] == 120_000
+    assert {"authorization", "Bearer ds-secret"} in request.headers
+
+    assert [{"content-type", "multipart/form-data; boundary=" <> boundary}] =
+             Enum.filter(request.headers, fn {name, _value} -> name == "content-type" end)
+
+    parts = request.body |> String.split("--" <> boundary) |> Enum.map(&String.trim/1)
+    assert List.last(parts) == "--"
+
+    assert Enum.slice(parts, 1..4) == [
+             ~s(content-disposition: form-data; name="purpose"\r\n\r\nrich_layout_recognition),
+             ~s(content-disposition: form-data; name="expires_after[anchor]"\r\n\r\ncreated_at),
+             ~s(content-disposition: form-data; name="expires_after[seconds]"\r\n\r\n3600),
+             ~s(content-disposition: form-data; name="file"; filename="report.pdf"\r\n) <>
+               "content-type: application/pdf\r\n\r\n%PDF"
+           ]
+
+    list = %{"object" => "list", "data" => [file], "has_more" => false}
+    client = test_client(response_body: Jason.encode!(list))
+    assert {:ok, ^list} = Client.list_files(client, %{purpose: "user_data", limit: 10})
+    assert_received {:request, request, _opts}
+    assert request.method == :get
+    assert request.url == "https://deepseek.test/files?limit=10&purpose=user_data"
+
+    client = test_client(response_body: Jason.encode!(file))
+    assert {:ok, ^file} = Client.retrieve_file(client, "file-api-1")
+    assert_received {:request, %{method: :get, url: "https://deepseek.test/files/file-api-1"}, _opts}
+
+    deleted = %{"id" => "file-api-1", "object" => "file", "deleted" => true}
+    client = test_client(response_body: Jason.encode!(deleted))
+    assert {:ok, ^deleted} = Client.delete_file(client, "file-api-1")
+    assert_received {:request, %{method: :delete, url: "https://deepseek.test/files/file-api-1"}, _opts}
+
+    for opts <- [[], [filename: "a.pdf", purpose: :assistants], [filename: "a.pdf", expires_after: 60]] do
+      assert {:error, %Error{type: :invalid_request}} = Client.upload_file(client, "data", opts)
+    end
+
+    refute_received {:request, _request, _opts}
+  end
+
+  test "OCR, speech to text and text to speech use their tool endpoints" do
+    pages = %{
+      "id" => "ocr-1",
+      "object" => "ocr.result",
+      "page_count" => 1,
+      "pages" => [%{"index" => 0, "text" => "Hi"}]
+    }
+
+    client = test_client(response_body: Jason.encode!(pages))
+    assert {:ok, ^pages} = Client.ocr(client, "%PDF", filename: "scan.pdf")
+    assert_received {:request, request, _opts}
+    assert request.url == "https://deepseek.test/v1/tools/ocr"
+    assert request.body =~ ~s(name="file"; filename="scan.pdf")
+    assert request.body =~ ~s(name="purpose"\r\n\r\ntext_recognition)
+
+    assert {:error, %Error{type: :invalid_request}} =
+             Client.ocr(client, "%PDF", filename: "scan.pdf", purpose: :user_data)
+
+    transcript = %{"request_id" => "r-1", "text" => "What is the weather?", "duration_ms" => 3200}
+    client = test_client(response_body: Jason.encode!(transcript))
+
+    assert {:ok, ^transcript} =
+             Client.speech_to_text(client, "RIFF", filename: "question.wav", content_type: "audio/wav")
+
+    assert_received {:request, request, _opts}
+    assert request.url == "https://deepseek.test/v1/tools/asr"
+    assert request.body =~ ~s(name="file"; filename="question.wav"\r\ncontent-type: audio/wav\r\n\r\nRIFF)
+
+    client = test_client(response_body: <<82, 73, 70, 70, 0, 255>>, response_headers: [{"content-type", "audio/wav"}])
+
+    assert {:ok, %{audio: <<82, 73, 70, 70, 0, 255>>, content_type: "audio/wav"}} =
+             Client.text_to_speech(client, %{text: "Hello", voice_id: "tide"})
+
+    assert_received {:request, request, _opts}
+    assert request.url == "https://deepseek.test/v1/tools/tts"
+    assert request.json == %{text: "Hello", voice_id: "tide"}
+
+    client =
+      test_client(status: 400, response_body: ~s({"error":{"message":"text is empty","type":"invalid_request_error"}}))
+
+    assert {:error, %Error{message: "text is empty"}} = Client.text_to_speech(client, %{text: ""})
+  end
+
   defp test_client(response_opts) do
     Client.new(
       base_url: "https://deepseek.test",

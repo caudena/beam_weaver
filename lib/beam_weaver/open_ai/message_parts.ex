@@ -10,7 +10,8 @@ defmodule BeamWeaver.OpenAI.MessageParts do
                          program program_output mcp_call mcp_list_tools mcp_approval_request mcp_approval_response
                          image_generation_call tool_search_call tool_search_output custom_tool_call
                          custom_tool_call_output apply_patch_call apply_patch_call_output compaction function_call
-                         function_call_output)
+                         function_call_output reasoning_deadline current_time_reminder clock_call clock_call_output
+                         video_metadata_call video_metadata_call_output video_read_call video_read_call_output)
 
   @input_token_details [
     cache_read: "cached_tokens",
@@ -50,6 +51,15 @@ defmodule BeamWeaver.OpenAI.MessageParts do
     do: Enum.reduce(keys, body, &MapShape.put_optional(&2, Atom.to_string(&1), value_of.(&1)))
 
   def data_url(mime_type, data), do: "data:#{mime_type};base64,#{data}"
+
+  @doc false
+  # The media type of an audio block, from its MIME type or a bare format name.
+  def audio_mime_type("audio/mp3"), do: "audio/mpeg"
+  def audio_mime_type("audio/" <> _subtype = mime_type), do: mime_type
+  def audio_mime_type(format) when format in ["mp3", "mpeg"], do: "audio/mpeg"
+  def audio_mime_type("m4a"), do: "audio/mp4"
+  def audio_mime_type(format) when is_binary(format), do: "audio/" <> format
+  def audio_mime_type(_format), do: "audio/wav"
 
   def audio_format("audio/" <> format), do: format
   def audio_format(format) when is_binary(format), do: format

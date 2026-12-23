@@ -238,22 +238,30 @@ defmodule BeamWeaver.Moonshot.ChatModel do
     |> InvocationMetadata.to_metadata_map()
   end
 
+  # A call's `request_nonce:` goes out as Kimi's nonce header.
   @impl true
-  def send_request(:invoke, model, body, opts), do: Client.chat_completions(client(model), body, opts)
-  def send_request(:stream, model, body, opts), do: Client.chat_completions_stream(client(model), body, opts)
+  def send_request(call, model, body, opts), do: dispatch(call, model, body, Client.put_request_nonce(opts))
 
-  def send_request(:stream_response, model, body, opts),
+  defp dispatch(:invoke, model, body, opts), do: Client.chat_completions(client(model), body, opts)
+  defp dispatch(:stream, model, body, opts), do: Client.chat_completions_stream(client(model), body, opts)
+
+  defp dispatch(:stream_response, model, body, opts),
     do: Client.chat_completions_stream_response(client(model), body, opts)
 
-  def send_request(:stream_events, model, body, opts),
+  defp dispatch(:stream_events, model, body, opts),
     do: Client.chat_completions_stream_typed_events(client(model), body, opts)
 
   @impl true
   def forced_tool_choice?(%__MODULE__{} = model, opts), do: Options.forced_tool_choice?(model, opts)
 
   @impl true
-  def decode_response(%BeamWeaver.Core.Message{} = message, _opts), do: {:ok, message}
-  def decode_response(response, _opts), do: Messages.chat_response_to_message(response)
+  def decode_response(%BeamWeaver.Core.Message{} = message, opts),
+    do: {:ok, Client.put_request_signature(message, opts)}
+
+  def decode_response(response, opts) do
+    with {:ok, message} <- Messages.chat_response_to_message(response),
+         do: {:ok, Client.put_request_signature(message, opts)}
+  end
 
   @impl true
   def parse_response(_model, message, opts),

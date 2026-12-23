@@ -68,7 +68,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                               responses: @astra_responses_params,
                               chat_completions: @astra_chat_completions_params
                             },
-                            max_input_tokens: 1_050_000,
+                            max_input_tokens: 922_000,
+                            max_context_tokens: 1_050_000,
                             video_inputs: false,
                             temperature: false,
                             reasoning_effort_levels: [:low, :medium, :high, :xhigh, :max],
@@ -106,7 +107,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                                 :configuration_updates,
                                 :explicit_prompt_caching,
                                 :mid_turn_steering,
-                                :multi_agent_beta,
                                 :persisted_reasoning,
                                 :pro_reasoning_mode,
                                 :programmatic_tool_calling
@@ -114,6 +114,17 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                             }
                           })
                         )
+
+  @gpt_6_capabilities [
+    :async_tool_calling,
+    :computer_use,
+    :configuration_updates,
+    :explicit_prompt_caching,
+    :mid_turn_steering,
+    :persisted_reasoning,
+    :pro_reasoning_mode,
+    :programmatic_tool_calling
+  ]
 
   @gpt_62_defaults %{
     release_date: "2026-11-17",
@@ -125,6 +136,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     background_windows: true,
     fast_mode_eu_data_residency: true,
     cache_read_discount_rate: 0.95,
+    chat_completions_unsupported: [:prediction],
+    provider_capabilities: [:multi_agent_beta | @gpt_6_capabilities],
     extra: %{
       flex_price_multiplier: nil,
       pricing_modes: [:standard, :batch, :fast, :priority, :ultrafast],
@@ -134,7 +147,36 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     }
   }
 
+  # GPT-6.3 Astra keeps the GPT-6.2 request rules, without Pro mode, Flex or
+  # Ultrafast, and takes audio and video in Responses.
+  @gpt_63_astra_spec Map.merge(@gpt_62_defaults, %{
+                       id: "gpt-6.3-astra",
+                       name: "GPT-6.3 Astra",
+                       input: 8.00,
+                       cached: 0.40,
+                       output: 40.00,
+                       cutoff: "2026-05-18",
+                       release_date: "2026-12-11",
+                       last_updated: "2026-12-11",
+                       pricing_last_checked: "2026-12-19",
+                       audio_inputs: true,
+                       chat_completions_unsupported: [:prediction, :stop],
+                       provider_capabilities:
+                         [:audio_understanding, :multi_agent_beta, :persistent_reasoning, :video_understanding] ++
+                           (@gpt_6_capabilities -- [:pro_reasoning_mode]),
+                       extra: %{
+                         flex_price_multiplier: nil,
+                         pricing_modes: [:standard, :batch, :fast, :priority],
+                         reasoning_modes: [:standard],
+                         audio_input_apis: [:responses],
+                         audio_billing: :input_tokens,
+                         persistent_reasoning_deadlines: ["24h"],
+                         model_source_url: "https://developers.openai.com/api/docs/models/gpt-6.3-astra"
+                       }
+                     })
+
   @gpt_6_specs [
+    @gpt_63_astra_spec,
     Map.merge(@gpt_62_defaults, %{
       id: "gpt-6.2-astra",
       name: "GPT-6.2 Astra",
@@ -167,6 +209,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
       background_windows: true,
       fast_mode_eu_data_residency: true,
       cache_read_discount_rate: 0.95,
+      chat_completions_unsupported: [:prediction],
       provider_capabilities: [:computer_use, :explicit_prompt_caching]
     },
     %{
@@ -181,7 +224,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
       max_input_tokens: 922_000,
       max_context_tokens: 1_050_000,
       reasoning_required: true,
-      cache_read_discount_rate: 0.95
+      fast_mode_eu_data_residency: true,
+      cache_read_discount_rate: 0.95,
+      chat_completions_unsupported: [:prediction],
+      provider_capabilities: [:multi_agent_beta | @gpt_6_capabilities]
     },
     %{id: "gpt-6-sol", name: "GPT-6 Sol", input: 2.00, cached: 0.20, output: 10.00, cutoff: "2026-04-20"},
     # Luna also answers the Decisions API (see `BeamWeaver.OpenAI.DecisionModel`).
@@ -193,6 +239,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
       output: 0.50,
       cutoff: "2026-05-18",
       background_windows: true,
+      fast_mode_eu_data_residency: true,
+      chat_completions_unsupported: [:stop],
       decision_outputs: true
     }
   ]
@@ -212,6 +260,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                         true ->
                           Params.chat_completions() -- [:audio, :modalities, :prompt_cache_retention]
                       end
+
+                    chat_params = chat_params -- Map.get(spec, :chat_completions_unsupported, [])
 
                     responses_params =
                       if reasoning_required?,
@@ -238,8 +288,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                            responses: responses_params,
                            chat_completions: chat_params
                          },
-                         max_context_tokens: Map.get(spec, :max_context_tokens),
-                         max_input_tokens: Map.get(spec, :max_input_tokens, 1_050_000),
+                         max_context_tokens: Map.get(spec, :max_context_tokens, 1_050_000),
+                         max_input_tokens: Map.get(spec, :max_input_tokens, 922_000),
+                         audio_inputs: Map.get(spec, :audio_inputs, false),
                          video_inputs: false,
                          decision_outputs: Map.get(spec, :decision_outputs, false),
                          temperature: not reasoning_required?,
@@ -281,18 +332,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                              prompt_cache_read_discount_rate: Map.get(spec, :cache_read_discount_rate, 0.90),
                              chat_completions_tool_calling:
                                if(responses_tools_only?, do: false, else: :none_reasoning_only),
-                             provider_capabilities:
-                               Map.get(spec, :provider_capabilities, [
-                                 :async_tool_calling,
-                                 :computer_use,
-                                 :configuration_updates,
-                                 :explicit_prompt_caching,
-                                 :mid_turn_steering,
-                                 :multi_agent_beta,
-                                 :persisted_reasoning,
-                                 :pro_reasoning_mode,
-                                 :programmatic_tool_calling
-                               ])
+                             provider_capabilities: Map.get(spec, :provider_capabilities, @gpt_6_capabilities)
                            }
                            |> Map.merge(extra)
                            |> Map.merge(Map.get(spec, :extra, %{}))
@@ -308,13 +348,10 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                            last_updated: "2026-11-05",
                            max_input_tokens: 922_000,
                            max_context_tokens: 1_050_000,
+                           chat_completions_api: false,
                            temperature: false,
                            supported_params: @astra_responses_params,
-                           supported_params_by_api: %{
-                             responses: @astra_responses_params,
-                             chat_completions:
-                               Params.chat_completions() -- [:audio, :modalities, :prompt_cache_retention]
-                           },
+                           supported_params_by_api: %{responses: @astra_responses_params, chat_completions: []},
                            extra: %{
                              availability: :trusted_access,
                              access_program: :daybreak_red,
@@ -394,39 +431,193 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                               }
                             })
 
+  # Healthcare configurations pair a model with a harness for clinical
+  # questions. They answer the Responses API only and bill at that model's
+  # rates. {base model, released, input, cached input, output, cache writes priced?}
+  @healthcare_specs [
+    {"gpt-6.3-astra", "2026-12-11", 8.00, 0.40, 40.00, true},
+    {"gpt-6.2-astra", "2026-11-24", 8.00, 0.40, 40.00, true},
+    {"gpt-6.2-sol", "2026-11-24", 2.00, 0.10, 10.00, true},
+    {"gpt-6-astra", "2026-11-24", 10.00, 1.00, 50.00, false},
+    {"gpt-6.1-sol", "2026-11-24", 2.00, 0.10, 10.00, false},
+    {"gpt-6.1-terra", "2026-12-11", 1.00, 0.05, 5.00, true},
+    {"gpt-6-luna", "2026-12-11", 0.10, 0.01, 0.50, true}
+  ]
+
+  @healthcare_profiles Map.new(@healthcare_specs, fn {base, released, input, cached, output, cache_writes?} ->
+                         base_profile = Map.get(@gpt_6_profiles, {:openai, base}, @openai_astra_profile)
+                         id = base <> "-healthcare"
+
+                         cache_writes =
+                           if cache_writes?,
+                             do: %{
+                               cache_write_30m_price_per_mtok: input * 1.25,
+                               cache_write_12h_price_per_mtok: input * 2.5
+                             },
+                             else: %{}
+
+                         {{:openai, id},
+                          Profile.new(%{
+                            provider: :openai,
+                            id: id,
+                            name: base_profile.name <> " Healthcare",
+                            status: :active,
+                            release_date: released,
+                            last_updated: released,
+                            responses_api: true,
+                            reasoning_output: true,
+                            temperature: base_profile.temperature,
+                            supported_params: base_profile.supported_params_by_api.responses,
+                            extra:
+                              Map.merge(cache_writes, %{
+                                availability: :eligible_customers,
+                                base_model: base,
+                                input_price_per_mtok: input,
+                                cached_input_price_per_mtok: cached,
+                                output_price_per_mtok: output,
+                                higher_context_pricing_threshold_tokens: 272_000,
+                                higher_context_input_multiplier: 2.0,
+                                higher_context_output_multiplier: 1.5,
+                                fast_mode_price_multiplier: 2.0,
+                                cost_currency: "USD",
+                                promotional_pricing_through: "2026-12-31",
+                                pricing_source_url: @pricing_source_url,
+                                pricing_last_checked: "2026-12-19"
+                              })
+                          })}
+                       end)
+
+  # GPT-Image-2.5 bills at the same token rates as 2.6. Its cached input rate
+  # applies only to images generated through Responses.
   @image_profiles Map.new(
                     [
-                      {"gpt-image-2.6-flare", "GPT-Image-2.6 Flare"},
-                      {"gpt-image-2.6-sunburst", "GPT-Image-2.6 Sunburst"}
+                      {"gpt-image-2.6-flare", "GPT-Image-2.6 Flare", "2026-11-04", %{}},
+                      {"gpt-image-2.6-sunburst", "GPT-Image-2.6 Sunburst", "2026-11-04", %{}},
+                      {"gpt-image-2.5-flare", "GPT-Image-2.5 Flare", "2026-09-08",
+                       %{cached_input_scope: :responses_image_generation}},
+                      {"gpt-image-2.5-flare-2026-09-08", "GPT-Image-2.5 Flare", "2026-09-08",
+                       %{cached_input_scope: :responses_image_generation, snapshot_of: "gpt-image-2.5-flare"}},
+                      {"gpt-image-2.5-sunburst", "GPT-Image-2.5 Sunburst", "2026-09-08",
+                       %{cached_input_scope: :responses_image_generation}},
+                      {"gpt-image-2.5-sunburst-2026-09-08", "GPT-Image-2.5 Sunburst", "2026-09-08",
+                       %{cached_input_scope: :responses_image_generation, snapshot_of: "gpt-image-2.5-sunburst"}}
                     ],
-                    fn {id, name} ->
+                    fn {id, name, released, extra} ->
                       {{:openai, id},
                        Profile.new(%{
                          provider: :openai,
                          id: id,
                          name: name,
                          status: :active,
-                         release_date: "2026-11-04",
-                         last_updated: "2026-11-04",
+                         release_date: released,
+                         last_updated: released,
                          image_inputs: true,
                          image_url_inputs: true,
                          text_outputs: false,
                          image_outputs: true,
                          usage_metadata: true,
-                         extra: %{
-                           api_family: :images,
-                           cost_currency: "USD",
-                           pricing_source_url: @pricing_source_url,
-                           pricing_last_checked: "2026-11-12",
-                           text_input_price_per_mtok: 5.00,
-                           cached_text_input_price_per_mtok: 1.25,
-                           image_input_price_per_mtok: 8.00,
-                           cached_image_input_price_per_mtok: 2.00,
-                           image_output_price_per_mtok: 30.00
-                         }
+                         extra:
+                           Map.merge(extra, %{
+                             api_family: :images,
+                             cost_currency: "USD",
+                             pricing_source_url: @pricing_source_url,
+                             pricing_last_checked: "2026-12-19",
+                             batch_price_multiplier: 0.5,
+                             text_input_price_per_mtok: 5.00,
+                             cached_text_input_price_per_mtok: 1.25,
+                             image_input_price_per_mtok: 8.00,
+                             cached_image_input_price_per_mtok: 2.00,
+                             image_output_price_per_mtok: 30.00
+                           })
                        })}
                     end
                   )
+
+  # Specialized configurations that the pricing page lists without a model
+  # page: Responses only, for organizations OpenAI approves. Their limits are
+  # not published. {id, name, base model, released, access program, input,
+  # cached input, output, long-context rates published?}
+  @specialized_specs [
+    {"gpt-6-astra-law", "GPT-6 Astra for Law", "gpt-6-astra", nil, nil, 10.00, 1.00, 50.00, true},
+    {"gpt-rosalind-research", "GPT-Rosalind Research", nil, "2026-09-08", :rosalind_research, 5.00, 0.50, 25.00, false},
+    {"gpt-rosalind-discovery", "GPT-Rosalind Discovery", nil, nil, :rosalind_research, 5.00, 0.50, 25.00, false}
+  ]
+
+  @specialized_profiles Map.new(@specialized_specs, fn {id, name, base, released, program, input, cached, output,
+                                                        long_context?} ->
+                          long_context =
+                            if long_context?,
+                              do: %{
+                                higher_context_pricing_threshold_tokens: 272_000,
+                                higher_context_input_multiplier: 2.0,
+                                higher_context_output_multiplier: 1.5
+                              },
+                              else: %{}
+
+                          {{:openai, id},
+                           Profile.new(%{
+                             provider: :openai,
+                             id: id,
+                             name: name,
+                             status: :active,
+                             release_date: released,
+                             last_updated: released || "2026-12-19",
+                             responses_api: true,
+                             reasoning_output: true,
+                             temperature: false,
+                             supported_params: @astra_responses_params,
+                             extra:
+                               long_context
+                               |> Map.merge(%{
+                                 availability: :trusted_access,
+                                 input_price_per_mtok: input,
+                                 cached_input_price_per_mtok: cached,
+                                 output_price_per_mtok: output,
+                                 cost_currency: "USD",
+                                 pricing_source_url: @pricing_source_url,
+                                 pricing_last_checked: "2026-12-19"
+                               })
+                               |> then(&if(base, do: Map.put(&1, :base_model, base), else: &1))
+                               |> then(&if(program, do: Map.put(&1, :access_program, program), else: &1))
+                               |> then(
+                                 &if(id == "gpt-6-astra-law",
+                                   do: Map.put(&1, :promotional_pricing_through, "2026-12-31"),
+                                   else: &1
+                                 )
+                               )
+                           })}
+                        end)
+
+  # `chat-latest` follows the Instant model ChatGPT serves, so what answers
+  # can change without notice. OpenAI recommends a named model for production.
+  @chat_latest_profile Profile.new(
+                         Map.merge(@openai_profile, %{
+                           id: "chat-latest",
+                           name: "Chat Latest",
+                           last_updated: "2026-11-24",
+                           max_context_tokens: 400_000,
+                           max_input_tokens: 272_000,
+                           max_output_tokens: 128_000,
+                           reasoning_output: false,
+                           supported_params: Params.responses(),
+                           supported_params_by_api: %{
+                             responses: Params.responses(),
+                             chat_completions: Params.chat_completions()
+                           },
+                           extra: %{
+                             moving_alias: true,
+                             recommended_for_production: false,
+                             batch_api: false,
+                             knowledge_cutoff: "2026-04-20",
+                             input_price_per_mtok: 5.00,
+                             cached_input_price_per_mtok: 0.50,
+                             output_price_per_mtok: 30.00,
+                             cost_currency: "USD",
+                             pricing_source_url: "https://developers.openai.com/api/docs/models/chat-latest",
+                             pricing_last_checked: "2026-12-19"
+                           }
+                         })
+                       )
 
   @openai_5_6_specs [
     %{
@@ -464,8 +655,24 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
         regional_processing_multiplier: 1.1
       }
     },
-    %{id: "gpt-5.6-terra", name: "GPT-5.6 Terra", input: 2.00, cached: 0.20, output: 12.00},
-    %{id: "gpt-5.6-luna", name: "GPT-5.6 Luna", input: 0.20, cached: 0.02, output: 1.20}
+    %{
+      id: "gpt-5.6-terra",
+      name: "GPT-5.6 Terra",
+      max_input_tokens: 922_000,
+      max_context_tokens: 1_050_000,
+      input: 2.00,
+      cached: 0.20,
+      output: 12.00
+    },
+    %{
+      id: "gpt-5.6-luna",
+      name: "GPT-5.6 Luna",
+      max_input_tokens: 922_000,
+      max_context_tokens: 1_050_000,
+      input: 0.20,
+      cached: 0.02,
+      output: 1.20
+    }
   ]
 
   @openai_frontier_specs [
@@ -487,7 +694,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
       output: 180.00,
       efforts: [:medium, :high, :xhigh],
       chat: false,
-      streaming: false
+      streaming: false,
+      long_context: true
     },
     %{
       id: "gpt-5.4",
@@ -513,7 +721,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     %{
       id: "gpt-5.4-mini",
       name: "GPT-5.4 mini",
-      max_input: 400_000,
+      max_input: 272_000,
+      max_context: 400_000,
       input: 0.75,
       cached: 0.075,
       output: 4.50,
@@ -558,6 +767,8 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                            @gpt_6_rosalind_profile.id,
                            @gpt_62_astra_law_profile.id
                          ] ++
+                           Enum.map(@healthcare_specs, &(elem(&1, 0) <> "-healthcare")) ++
+                           Enum.map(@specialized_specs, &elem(&1, 0)) ++
                            Enum.map(@gpt_6_specs, & &1.id) ++
                            Enum.map(@openai_5_6_specs, & &1.id) ++
                            Enum.map(@openai_frontier_specs, & &1.id)
@@ -673,6 +884,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                                      supported_params: Params.responses(),
                                      supported_params_by_api: params_by_api,
                                      max_input_tokens: spec.max_input,
+                                     max_context_tokens: Map.get(spec, :max_context),
                                      max_output_tokens: Map.get(spec, :max_output, 128_000),
                                      reasoning_output: Map.get(spec, :reasoning, true),
                                      reasoning_effort_levels: spec.efforts,
@@ -714,7 +926,37 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     "o1-mini" => %{status: :retired, shutdown_date: "2025-10-27", replacement: "gpt-6-luna"},
     "o1-mini-2024-09-12" => %{status: :retired, shutdown_date: "2025-10-27", replacement: "gpt-6-luna"},
     "gpt-4.5-preview" => %{status: :retired, shutdown_date: "2025-07-14", replacement: "gpt-6-sol"},
-    "gpt-4.5-preview-2025-02-27" => %{status: :retired, shutdown_date: "2025-07-14", replacement: "gpt-6-sol"}
+    "gpt-4.5-preview-2025-02-27" => %{status: :retired, shutdown_date: "2025-07-14", replacement: "gpt-6-sol"},
+    "gpt-5" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-2025-08-07" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-pro" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-pro-2025-10-06" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-2025-04-16" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-pro" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "o3-pro-2025-06-10" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
+    "gpt-5-mini" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
+    "gpt-5-mini-2025-08-07" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
+    "gpt-5-nano" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
+    "gpt-5-nano-2025-08-07" => %{status: :retired, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
+    "gpt-3.5-turbo" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
+    "gpt-3.5-turbo-0125" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
+    "o4-mini" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
+    "o4-mini-2025-04-16" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
+    "gpt-4" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4-0613" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4-1106-preview" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4-turbo" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4-turbo-2024-04-09" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4o-2024-05-13" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o1" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o1-2024-12-17" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o1-pro" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o1-pro-2025-03-19" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o3-mini" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "o3-mini-2025-01-31" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
+    "gpt-4.1-nano" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-luna"},
+    "gpt-4.1-nano-2025-04-14" => %{status: :retired, shutdown_date: "2026-10-23", replacement: "gpt-5.6-luna"}
   }
 
   @openai_scheduled_models %{
@@ -730,44 +972,15 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     "gpt-4.1-mini-2025-04-14" => %{status: :deprecated, shutdown_date: "2027-01-14", replacement: "gpt-6-luna"},
     "gpt-5.3-codex" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"},
     "gpt-5.1" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"},
-    "gpt-5.4-nano" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-luna"},
-    "gpt-5" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "gpt-5-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "gpt-5-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "gpt-5-pro-2025-10-06" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "o3" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "o3-2025-04-16" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "o3-pro" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "o3-pro-2025-06-10" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.2-sol"},
-    "gpt-5-mini" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
-    "gpt-5-mini-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6.1-terra"},
-    "gpt-5-nano" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
-    "gpt-5-nano-2025-08-07" => %{status: :deprecated, shutdown_date: "2026-12-11", replacement: "gpt-6-luna"},
-    "gpt-3.5-turbo" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
-    "gpt-3.5-turbo-0125" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
-    "o4-mini" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
-    "o4-mini-2025-04-16" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-terra"},
-    "gpt-4" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4-0613" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4-1106-preview" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4-turbo" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4-turbo-2024-04-09" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4o-2024-05-13" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o1" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o1-2024-12-17" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o1-pro" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o1-pro-2025-03-19" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o3-mini" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "o3-mini-2025-01-31" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-sol"},
-    "gpt-4.1-nano" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-luna"},
-    "gpt-4.1-nano-2025-04-14" => %{status: :deprecated, shutdown_date: "2026-10-23", replacement: "gpt-5.6-luna"}
+    "gpt-5.1-2025-11-13" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6.2-sol"},
+    "gpt-5.4-nano" => %{status: :deprecated, shutdown_date: "2027-04-01", replacement: "gpt-6-luna"}
   }
 
   @openai_chat_aliases %{
     "gpt-5.6" => "gpt-5.6-sol"
   }
 
-  @daybreak_blue_models ~w(gpt-6.2-astra gpt-6.2-sol gpt-6.1-sol gpt-6.1-terra gpt-6-astra gpt-6-sol
+  @daybreak_blue_models ~w(gpt-6.3-astra gpt-6.2-astra gpt-6.2-sol gpt-6.1-sol gpt-6.1-terra gpt-6-astra gpt-6-sol
                            gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna)
   @deprecated_daybreak_models %{
     "gpt-daybreak-blue-latest" => %{replacement: "gpt-6-sol"},
@@ -787,8 +1000,7 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
     "gpt-4.1-mini" => "gpt-5.4-mini",
     "gpt-4o-mini" => "gpt-5.4-mini",
     "gpt-4o" => "gpt-5.4",
-    "o3-pro" => "gpt-5.5-pro",
-    "o3" => "gpt-5"
+    "o3-pro" => "gpt-5.5-pro"
   }
 
   @profiles %{
@@ -799,6 +1011,9 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
               {:openai, @gpt_62_astra_law_profile.id} => @gpt_62_astra_law_profile
             }
             |> Map.merge(@image_profiles)
+            |> Map.merge(@healthcare_profiles)
+            |> Map.merge(@specialized_profiles)
+            |> Map.put({:openai, @chat_latest_profile.id}, @chat_latest_profile)
             |> Map.merge(@gpt_6_profiles)
             |> Map.merge(@openai_5_6_profiles)
             |> Map.merge(@openai_frontier_profiles)
@@ -843,7 +1058,6 @@ defmodule BeamWeaver.Models.ProfileRegistry.OpenAI do
                 if profile.id in ["gpt-6-astra", "gpt-6.1-sol"] do
                   Map.merge(extra, %{
                     ultrafast_price_multiplier: 6.0,
-                    ultrafast_access: :limited_preview,
                     pricing_modes: [:standard, :batch, :flex, :fast, :priority, :ultrafast]
                   })
                 else

@@ -14,13 +14,34 @@ defmodule BeamWeaver.OpenAI.ToolCalling do
   """
   @spec to_openai_tools([term()]) :: [map()]
   def to_openai_tools(tools) when is_list(tools) do
-    Enum.map(tools, &to_openai_tool/1)
+    # Tools that stand for one native tool, as the two client video tools do,
+    # declare it once. Any other repeated declaration is sent as given.
+    {declarations, _native} =
+      Enum.flat_map_reduce(tools, MapSet.new(), fn tool, native ->
+        declaration = to_openai_tool(tool)
+
+        cond do
+          not native_tool?(tool) -> {[declaration], native}
+          MapSet.member?(native, declaration) -> {[], native}
+          true -> {[declaration], MapSet.put(native, declaration)}
+        end
+      end)
+
+    declarations
   end
+
+  defp native_tool?(%Tool{metadata: %{openai_tool: %{}}}), do: true
+  defp native_tool?(_tool), do: false
 
   @doc """
   Converts one tool declaration into the OpenAI request shape.
   """
   @spec to_openai_tool(term()) :: map()
+  # A tool that stands for a native OpenAI tool the application executes
+  # carries that tool's declaration.
+  def to_openai_tool(%Tool{metadata: %{openai_tool: %{} = declaration}}),
+    do: BeamWeaver.MapShape.stringify_keys(declaration)
+
   def to_openai_tool(tool) when is_atom(tool) or is_struct(tool), do: Messages.tool_to_openai(tool)
 
   def to_openai_tool(tool) when is_map(tool) do
@@ -104,6 +125,77 @@ defmodule BeamWeaver.OpenAI.ToolCalling do
     "custom"
     |> build(opts)
     |> Map.put("name", name)
+  end
+
+  @doc """
+  Builds the hosted clock tool that persistent reasoning needs.
+
+  Send it with `reasoning: %{experimental: %{persistent: %{deadline: "24h"}}}`
+  and no reasoning effort. The clock needs no tool result.
+  """
+  @spec clock(keyword()) :: map()
+  def clock(opts \\ []) do
+    build("clock", opts)
+  end
+
+  @doc """
+  Builds the video understanding tool.
+
+  `execution:` is `:server` (the default) for videos uploaded to OpenAI, or
+  `:client` when the application reads the frames and audio the model asks
+  for. Each `input_video_reference` part of the request names the same mode.
+  """
+  @spec video_read(keyword()) :: map()
+  def video_read(opts \\ []) do
+    build("video_read", Keyword.put_new(opts, :execution, "server"))
+  end
+
+  @doc """
+  Builds the two tools an agent needs to read video in your application.
+
+  They declare `video_read` in client execution, so the model asks your
+  application for what it wants to see instead of reading an uploaded file.
+  Reference each video in a user message with
+  `%{type: "input_video_reference", execution: "client", video_id: "checkout"}`.
+
+  `metadata:` is called with `%{"video_id" => id}` and returns the video's
+  `duration_seconds`, `width`, `height`, `source_fps` and `has_audio`.
+  `read:` is called with the request (`"video_id"`, `"start_seconds"`,
+  `"end_seconds"`, `"modalities"`, `"frames"` and `"compression"`) and returns
+  `%{frames: [%{timestamp_seconds: seconds, image_url: data_url}], audio:
+  %{start_seconds: seconds, audio_url: data_url}}` with the modalities asked
+  for. Return a string to say why the media is unavailable.
+
+  Both functions take the arguments and the tool options and return the
+  result or `{:ok, result}`.
+  """
+  @spec client_video_tools(keyword()) :: [Tool.t()]
+  def client_video_tools(opts) when is_list(opts) do
+    declaration = video_read(execution: "client")
+
+    for {name, key, description, properties, required} <- [
+          {"video_read", :read, "Returns the frames and audio of a time range of a video.",
+           %{
+             "video_id" => %{"type" => "string"},
+             "start_seconds" => %{"type" => "number"},
+             "end_seconds" => %{"type" => "number"},
+             "modalities" => %{"type" => "array", "items" => %{"type" => "string"}},
+             "frames" => %{"type" => "object"},
+             "compression" => %{"type" => "number"}
+           }, ["video_id", "start_seconds", "end_seconds"]},
+          {"video_metadata", :metadata, "Returns the duration, size, frame rate and audio flag of a video.",
+           %{"video_id" => %{"type" => "string"}}, ["video_id"]}
+        ] do
+      handler = Keyword.fetch!(opts, key)
+
+      Tool.from_function!(
+        name: name,
+        description: description,
+        input_schema: %{"type" => "object", "properties" => properties, "required" => required},
+        handler: handler,
+        metadata: %{openai_tool: declaration}
+      )
+    end
   end
 
   @doc """

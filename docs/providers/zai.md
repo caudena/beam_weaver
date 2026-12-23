@@ -24,15 +24,23 @@ true = byte_size(Message.text(reply)) > 0
 true = reply.usage_metadata.total_tokens > 0
 ```
 
-GLM-5.3 models always think. Low effort reduces the example's work without
+GLM-5.4 and GLM-5.3 models always think. Low effort reduces the example's work without
 trying to disable a required model behavior. Reasoning consumes output budget;
 leave room for a visible answer as well.
 
 ## Options and thinking
 
-GLM-5.3 accepts low/high/max effort; GLM-5.2 has a broader effort range and can
+GLM-5.4 and GLM-5.3 accept low/high/max effort; GLM-5.2 has a broader effort range and can
 disable thinking. Older models have their own fixed controls. Unsupported
 combinations fail before the request. Use the profile of the exact model.
+
+`zai:glm-5.4`, released November 23, 2026, has a 1,000,000-token context and
+reads images, video and files as well as text. It costs $1.40 per million
+input tokens, $0.26 cached and $4.40 output. Unlike earlier models it keeps
+the reasoning of replayed turns in context, which adds input tokens and needs
+those turns sent back unchanged, as BeamWeaver does. Pass
+`thinking: %{type: "enabled", clear_thinking: true}` to drop it instead.
+[GLM-5.4](https://docs.z.ai/guides/llm/glm-5.4)
 
 Other options include output-token limits, base URL and `tool_stream:`.
 Native request metadata is unsupported; use trace metadata for your labels.
@@ -97,7 +105,7 @@ prompt-caching declaration adds no provider key here.
 
 ## Images, video and PDFs
 
-Compatible GLM-5.3 Flash profiles accept images, video and PDFs. Other listed
+GLM-5.4 and the GLM-5.3 Flash profiles accept images, video and PDFs. Other listed
 profiles are text-only; audio is not supported by this integration. This
 checkout example verifies the bundled image and PDF contents:
 
@@ -195,6 +203,7 @@ not an unlimited allowance.
 | `zai:glm-5.3-flash` | 1,000,000 / 131,072 | chat; text, image, PDF, video; tools; structured output; reasoning |
 | `zai:glm-5.3-flashx` | 1,000,000 / 131,072 | chat; text, image, PDF, video; tools; structured output; reasoning |
 | `zai:glm-5.3-flashx-legal` | 1,000,000 / 131,072 | chat; text, image, PDF, video; tools; structured output; reasoning |
+| `zai:glm-5.4` | 1,000,000 / 131,072 | chat; text, image, PDF, video; tools; structured output; reasoning |
 
 
 This table reflects local profiles. Live access and limits depend on your

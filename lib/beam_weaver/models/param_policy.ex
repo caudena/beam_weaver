@@ -20,6 +20,7 @@ defmodule BeamWeaver.Models.ParamPolicy do
                      :background,
                      :background_options,
                      :betas,
+                     :billing_policy,
                      :candidate_count,
                      :cache_control,
                      :conversation,
@@ -108,6 +109,9 @@ defmodule BeamWeaver.Models.ParamPolicy do
                      :user,
                      :user_id,
                      :user_profile_id,
+                     :request_nonce,
+                     :safety_check,
+                     :title,
                      :verbosity,
                      :web_search_options,
                      :x_grok_conv_id
